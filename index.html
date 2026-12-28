@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crubstone</title>
+  <meta name="description" content="Тестовая страница Crubstone">
+  <style>
+    :root { --bg: #e9ebe4; --ink: #20251f; --stone: #aab0a2; --accent: #b8451f; }
+    * { box-sizing: border-box; margin: 0; }
+    body {
+      min-height: 100vh; min-height: 100svh;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 48px;
+      padding: clamp(20px, 4vw, 56px);
+      background: var(--bg); color: var(--ink);
+      font: 18px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    header, footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 24px; }
+    a { color: inherit; text-underline-offset: 4px; }
+    a:hover { color: var(--accent); }
+    a:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+    h1 { font-size: clamp(52px, 15vw, 220px); line-height: .95; letter-spacing: -.05em; font-weight: 800; }
+    main p { max-width: 34ch; margin-top: 24px; font-size: clamp(20px, 2.2vw, 28px); line-height: 1.35; }
+    .stones { display: flex; gap: 8px; height: 56px; margin-bottom: 32px; }
+    .stones i { background: var(--stone); border-radius: 6px; flex: 1; }
+    .stones i:nth-child(2) { flex: 2.4; }
+    .stones i:nth-child(3) { flex: 1.5; background: var(--accent); }
+    .stones i:nth-child(4) { flex: 3; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>Crubstone</strong>
+    <a href="https://github.com/crubstone">GitHub</a>
+  </header>
+  <main>
+    <div class="stones" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <h1>Crubstone</h1>
+    <p>Скоро здесь будет наш сайт. Пока это тестовая страница.</p>
+  </main>
+  <footer>
+    <span>Сайт в разработке</span>
+  </footer>
+</body>
+</html>
