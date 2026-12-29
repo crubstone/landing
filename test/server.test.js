@@ -6,7 +6,7 @@ import { createNotifier } from '../src/notify.js';
 import { createApp } from '../src/app.js';
 
 const env = { CONTACT_EMAIL: 'a"b@x.io', CONTACT_PHONES: '+380 11 222 33 44', RESEND_API_KEY: 'KEY', MAIL_FROM: 'site@x.io', MAIL_TO: 'one@x.io, two@x.io', TELEGRAM_BOT_TOKEN: 'SECRET', TELEGRAM_CHAT_IDS: '1,2' };
-const good = { name: 'Ann\r\nBcc: z@z.io', contact: 'ann@mail.io', about: 'Hi' };
+const good = { name: 'Ann\r\nBcc: z@z.io', email: 'ann@mail.io', about: 'Hi' };
 
 async function run(over, deps, fn) {
   const config = readConfig({ ...env, ...over }), logs = [];
@@ -53,10 +53,10 @@ test('если не дошло никуда, форма узнаёт об это
 test('проверка полей, ловушка для ботов и ограничение частоты', async () => {
   const mails = [];
   await run({}, deps(mails), async ({ post }) => {
-    const bad = await post({ contact: 'x', about: ' ' }); assert.equal(bad.status, 422);
-    assert.deepEqual(Object.keys((await bad.json()).errors), ['contact', 'about']);
+    const bad = await post({ email: '+380 99 000 00 00', about: ' ' }); assert.equal(bad.status, 422);
+    assert.deepEqual(Object.keys((await bad.json()).errors), ['email', 'about']);
     assert.equal((await post({ ...good, website: 'spam' })).status, 200); assert.equal(mails.length, 0);
-    for (let i = 0; i < 5; i++) assert.equal((await post({ ...good, contact: '+380 99 000 00 00' })).status, 200);
+    for (let i = 0; i < 5; i++) assert.equal((await post(good)).status, 200);
     assert.equal((await post(good)).status, 429);
   });
 });

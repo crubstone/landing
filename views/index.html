@@ -73,12 +73,28 @@
 
     <section class="work" id="work" data-scene="work" data-tone="dark">
       <div class="stage" data-fade>
-        <a class="shot" href="https://scribo.pp.ua/" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true"><img src="/img/scribo.png" width="1280" height="640" alt="" loading="lazy" decoding="async"></a>
-        <div class="about">
-          <h2><span class="hush">Our work: </span>Scribo</h2>
-          <p class="lead">A blogging platform we designed, built and run. People write posts, talk in the comments and message each other in real time.</p>
-          <p class="links"><a href="https://scribo.pp.ua/" target="_blank" rel="noopener">Open Scribo</a> <a href="https://github.com/scribo-blog-org" target="_blank" rel="noopener">See the code</a></p>
+        <div class="list">
+          <h2 tabindex="-1">Our work</h2>
+          <ul>
+            <li>
+              <button type="button" data-open="scribo" aria-controls="case-scribo" aria-expanded="false">
+                <img src="/img/scribo.png" width="1280" height="640" alt="" decoding="async">
+                <span class="title">Scribo</span>
+                <span class="kind">Blogging platform</span>
+                <span class="more">View project</span>
+              </button>
+            </li>
+          </ul>
         </div>
+        <article class="case" id="case-scribo" aria-labelledby="scribo-title" inert>
+          <a class="shot" href="https://scribo.pp.ua/" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true"><img src="/img/scribo.png" width="1280" height="640" alt="" decoding="async"></a>
+          <div class="about">
+            <button type="button" class="back">All work</button>
+            <h3 id="scribo-title" tabindex="-1">Scribo</h3>
+            <p class="lead">A blogging platform we designed, built and run. People write posts, talk in the comments and message each other in real time.</p>
+            <p class="links"><a href="https://scribo.pp.ua/" target="_blank" rel="noopener">Open Scribo</a> <a href="https://github.com/scribo-blog-org" target="_blank" rel="noopener">See the code</a></p>
+          </div>
+        </article>
       </div>
     </section>
 
@@ -88,7 +104,7 @@
         <form class="ask" action="/api/contact" method="post" novalidate>
           <div class="row">
             <label class="field"><input name="name" type="text" placeholder=" " autocomplete="name" maxlength="100"><span>Your name</span></label>
-            <label class="field"><input name="contact" type="text" placeholder=" " autocomplete="email" maxlength="200" required aria-describedby="note"><span>Email, phone or @telegram</span></label>
+            <label class="field"><input name="email" type="email" inputmode="email" placeholder=" " autocomplete="email" maxlength="254" required aria-describedby="note"><span>Your email</span></label>
           </div>
           <label class="field"><textarea name="about" rows="1" placeholder=" " maxlength="4000" required aria-describedby="note"></textarea><span>What do you want to build?</span></label>
           <label class="trap" aria-hidden="true">Website<input name="website" type="text" tabindex="-1" autocomplete="off"></label>
