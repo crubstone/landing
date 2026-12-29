@@ -1,9 +1,10 @@
 import express from 'express';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { isEmail } from './notify.js';
 import { renderPage } from './page.js';
 
-const LIMITS = { name: 100, contact: 200, about: 4000 };
+const LIMITS = { name: 100, email: 254, about: 4000 };
 const WINDOW = 10 * 60_000, PER_WINDOW = 5;
 
 function limiter() {
@@ -19,10 +20,9 @@ function limiter() {
 
 export function parseRequest(body) {
   const line = k => typeof body?.[k] === 'string' ? body[k].replace(/[\r\n\t]+/g, ' ').trim() : '';
-  const request = { name: line('name'), contact: line('contact'), about: typeof body?.about === 'string' ? body.about.trim() : '' };
+  const request = { name: line('name'), email: line('email'), about: typeof body?.about === 'string' ? body.about.trim() : '' };
   const errors = {};
-  if (request.contact.length < 5 || !(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(request.contact) || /^@\w{4,}$/.test(request.contact) || request.contact.replace(/\D/g, '').length >= 7))
-    errors.contact = 'Enter an email, phone number or @telegram.';
+  if (!isEmail(request.email)) errors.email = 'Enter a valid email address.';
   if (!request.about) errors.about = 'Tell us a little about your idea.';
   for (const k in LIMITS) if (request[k].length > LIMITS[k]) errors[k] = `Keep this under ${LIMITS[k]} characters.`;
   return { request, errors };

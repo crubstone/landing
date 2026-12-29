@@ -57,7 +57,7 @@ function animate(ms, tick, done) {
 function slide(to, ms = STEP) {
   if (calm.matches) { scrollTo(0, to); return; }
   const from = scrollY; if (Math.abs(to - from) < 1) return;
-  animate(ms, t => { scrollTo(0, mix(from, to, wave(t))); onScroll(); });
+  animate(ms, t => { scrollTo(0, mix(from, to, wave(t))); onScroll(); }, tidy);
 }
 function go(i, end = false) {
   i = clamp(i, 0, scenes.length - 1); const far = Math.abs(i - stage) > 1, [a, b] = bounds(i), to = end ? b : a;
@@ -68,7 +68,7 @@ function go(i, end = false) {
     trip.e = wave(t); trip.text = t < .3 ? 1 - t / .3 : clamp((t - .55) / .4);
     if (!moved && t >= .3) { moved = true; scrollTo(0, to); }
     onScroll();
-  }, () => { trip.on = false; trip.text = 1; onScroll(); });
+  }, () => { trip.on = false; trip.text = 1; onScroll(); tidy(); });
 }
 function step(dir) {
   if (glide) return;
@@ -138,7 +138,50 @@ document.addEventListener('click', e => {
   scenes[i].tabIndex = -1; scenes[i].focus({ preventScroll: true });
 });
 history.scrollRestoration = 'auto';
-addEventListener('popstate', () => go(Math.max(0, indexOf(location.hash))));
+addEventListener('popstate', e => {
+  if (e.state?.project) { go(workAt); openCase(e.state.project); return; }
+  closeCase(); go(Math.max(0, indexOf(location.hash)));
+});
+
+const workAt = scenes.findIndex(el => el.id === 'work'), work = scenes[workAt];
+const project = { id: null };
+const GROW = { duration: 750, easing: 'cubic-bezier(.3, 0, .1, 1)' };
+const parts = id => ({ card: $(`#case-${id}`), row: $(`[data-open="${id}"]`, work) });
+function grow({ card, row }, back) {
+  if (calm.matches) return;
+  const shot = $('.shot', card), now = getComputedStyle(shot).transform;
+  shot.getAnimations().forEach(a => a.cancel());
+  const a = $('img', row).getBoundingClientRect(), b = shot.getBoundingClientRect();
+  const small = `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width}, ${a.height / b.height})`, start = now === 'none' ? (back ? 'none' : small) : now;
+  shot.animate({ transform: [start, back ? small : 'none'] }, back ? { ...GROW, duration: 550 } : GROW);
+}
+function openCase(id) {
+  const p = parts(id); if (!p.card || project.id === id) return;
+  if (project.id) closeCase(false);
+  project.id = id; grow(p, false); wake();
+  p.card.classList.add('open'); p.card.inert = false; work.classList.add('opened');
+  p.row.setAttribute('aria-expanded', 'true'); $('.list', work).inert = true;
+  $('h3', p.card).focus({ preventScroll: true });
+}
+function closeCase(smooth = true) {
+  if (!project.id) return;
+  const p = parts(project.id); project.id = null; if (smooth) grow(p, true); wake();
+  p.card.classList.remove('open'); work.classList.remove('opened'); $('.list', work).inert = false;
+  p.row.setAttribute('aria-expanded', 'false');
+  p.card.inert = true;
+  if (smooth) requestAnimationFrame(() => { if (!project.id && stage === workAt) p.row.focus({ preventScroll: true }); });
+}
+function tidy() {
+  if (!project.id || stage === workAt) return;
+  closeCase(false); if (history.state?.project) history.replaceState(null, '', location.href);
+}
+function leaveCase() { if (history.state?.project) history.back(); else closeCase(); }
+work.addEventListener('click', e => {
+  const row = e.target.closest('[data-open]');
+  if (row) { history.replaceState(null, '', '#work'); history.pushState({ project: row.dataset.open }, '', '#work'); openCase(row.dataset.open); }
+  else if (e.target.closest('.back')) leaveCase();
+});
+addEventListener('keydown', e => { if (e.key === 'Escape' && project.id && stage === workAt) leaveCase(); });
 addEventListener('focusin', e => {
   const i = scenes.findIndex(el => el !== e.target && el.contains(e.target));
   if (i >= 0 && i !== stage && !touchOnly.matches) go(i);
@@ -149,7 +192,8 @@ addEventListener('scroll', () => {
   onScroll(); if (glide) return;
   clearTimeout(calmDown);
   calmDown = setTimeout(() => {
-    if (glide) return; stage = nearest(); if (typing() || finger.on) return;
+    if (glide) return; stage = nearest();
+    tidy(); if (typing() || finger.on) return;
     const [a, b] = bounds(stage); if (scrollY < a - 2 || scrollY > b + 2) slide(clamp(scrollY, a, b), 600);
   }, 180);
 }, { passive: true });
@@ -359,22 +403,24 @@ async function start() {
   const wide = {
     hero: [one([.43, .0, 1.38, .14, -.32, .10], .062)], split: [two([-.36, -.02, .98, .14, -1.22, .12], [.36, -.02, .98, .14, 1.22, -.12])],
     services: [two([-.50, 0, 1.92, .12, -1.62, -.35], [1.75, .5, 1.3, .3, 1.9, -.4], .7, 1)],
-    work: [two([-.16, -.74, .74, .30, -.95, -.5], [.93, .62, .82, .25, .95, .35], .8)],
+    work: [two([-1.7, -.5, 1.3, .3, -1.9, .4], [.60, 0, 1.55, .12, 1.45, .3], .5), two([-.16, -.74, .74, .30, -.95, -.5], [.93, .62, .82, .25, .95, .35], .8)],
     contact: [one([.56, .04, 1.06, .12, -.40, -.08], .03)],
   };
   const tall = {
     hero: [one([0, .36, .84, .14, -.32, .10], .055)], split: [two([-.47, .02, .43, .14, -1.25, .12], [.47, .02, .43, .14, 1.25, -.12], .5)],
     services: [two([0, .60, .80, .12, -1.62, -.35], [2.6, .6, .7, .3, 1.9, -.4], .4, 1)],
-    work: [two([-.95, .30, .42, .2, -.8, -.3], [.80, .72, .42, .2, .85, .3], .6)],
+    work: [two([-2.6, .6, .7, .3, -1.9, .4], [0, .52, .80, .12, 1.45, .3], .4), two([-.95, .30, .42, .2, -.8, -.3], [.80, .72, .42, .2, .85, .3], .6)],
     contact: [one([0, .54, .58, .12, -.40, -.08], .03)],
   };
   let quality = 1, slow = 0, frames = -150, before = 0, tune = true;
+  let poses = [], reveal = 0;
   let keys = [], W = 1, H = 1, hw = 1, portrait = false;
   function layout() {
     W = innerWidth; H = canvas.clientHeight || innerHeight; const asp = W / H, vh = innerHeight; portrait = asp < .95; hw = HH * asp;
     const fit = portrait ? Math.min(1.15, asp / .46) : Math.min(1, asp / 1.5), set = portrait ? tall : wide, max = root.scrollHeight - vh;
     const sc = k => ({ ...k, l: k.l.map((v, i) => i === 2 ? v * fit : v), r: k.r.map((v, i) => i === 2 ? v * fit : v) });
     keys = scenes.map(el => [Math.min(el.offsetTop, max), sc(set[el.dataset.scene][0])]);
+    poses = set.work.map(sc);
     R.setPixelRatio(Math.min(devicePixelRatio || 1, small ? 1.6 : 2) * quality); R.setSize(W, H, false); cam.aspect = asp; cam.updateProjectionMatrix(); wake();
   }
   function sample(y) {
@@ -414,6 +460,7 @@ async function start() {
     sy = trip.on ? scrollY : sy + (scrollY - sy) * ease(9); intro += (1 - intro) * ease(1.9);
     dark += (night - dark) * ease(18);
     if (!still) { mouse.tx += (mouse.x - mouse.tx) * ease(3); mouse.ty += (mouse.y - mouse.ty) * ease(3); }
+    reveal += ((project.id ? 1 : 0) - reveal) * ease(4.5); keys[workAt][1] = blend(poses[0], poses[1], reveal);
     if (trip.on && !from) from = shown ?? sample(sy);
     const s = trip.on ? blend(from, sample(trip.to), trip.e) : lifted(sample(sy)), top = contact.offsetTop; if (!trip.on) from = null; shown = s;
     const near = clamp(1 - (top - sy) / (H * .5)); ask.flash *= still ? 0 : Math.exp(-dt * 1.6); askOpen += (near * (ask.fill * .20 + ask.flash * .16) - askOpen) * ease(3.5);
@@ -437,7 +484,7 @@ async function start() {
     shade.position.x = s.l[0] * hw * 1.05; shade.position.y = s.l[1] * HH - s.l[2] * 1.18; shade.scale.set(s.l[2] * 3, s.l[2] * .42, 1); shade.material.opacity = (1 - dark) * whole;
     scene.environmentIntensity = mix(1.0, .62, dark); key.intensity = mix(3.4, 2.6, dark); rim.intensity = mix(.6, 5, dark);
     R.render(scene, cam);
-    if (idle && pace < .01 && !trip.on && Math.abs(scrollY - sy) < .5) { running = false; return; }
+    if (idle && pace < .01 && Math.abs((project.id ? 1 : 0) - reveal) < .001 && !trip.on && Math.abs(scrollY - sy) < .5) { running = false; return; }
     requestAnimationFrame(frame);
   }
   layout(); addEventListener('resize', layout); document.fonts?.ready.then(layout); new ResizeObserver(layout).observe($('main'));

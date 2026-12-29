@@ -1,7 +1,7 @@
 const EMAIL = /^[^\s@<>,;:"]+@[^\s@<>,;:"]+\.[^\s@<>,;:"]+$/;
 export const isEmail = v => EMAIL.test(v);
 
-const asText = r => `Name: ${r.name || '—'}\nContact: ${r.contact}\n\n${r.about}`;
+const asText = r => `Name: ${r.name || '—'}\nEmail: ${r.email}\n\n${r.about}`;
 
 export function createNotifier({ mail, telegram }, { fetch: send = fetch } = {}) {
   const hasMail = Boolean(mail.key && mail.from && mail.to.length);
@@ -11,8 +11,8 @@ export function createNotifier({ mail, telegram }, { fetch: send = fetch } = {})
     const res = await send('https://api.resend.com/emails', {
       method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${mail.key}` }, signal: AbortSignal.timeout(10_000),
       body: JSON.stringify({
-        from: `Crubstone website <${mail.from}>`, to: [to], subject: `New request: ${request.name || request.contact}`,
-        text: asText(request), ...(isEmail(request.contact) && { reply_to: request.contact }),
+        from: `Crubstone website <${mail.from}>`, to: [to], subject: `New request: ${request.name || request.email}`,
+        text: asText(request), reply_to: request.email,
       }),
     });
     if (!res.ok) throw new Error(`Resend ${res.status}: ${(await res.json().catch(() => ({}))).message ?? ''}`);
