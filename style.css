@@ -27,6 +27,7 @@ html {
   scrollbar-width: none;
   -webkit-text-size-adjust: 100%;
   background: var(--pale);
+  cursor: url(img/cursor.svg) 1 1, auto;
 }
 
 html::-webkit-scrollbar {
@@ -52,6 +53,11 @@ body[data-tone="dark"] {
 a {
   color: inherit;
   text-decoration: none;
+}
+
+a,
+button {
+  cursor: url(img/cursor-pointer.svg) 8 1, pointer;
 }
 
 :focus-visible {
@@ -333,7 +339,6 @@ h2 {
   background: #1565e6;
   color: #fff;
   font: 600 18px/1.3 Onest, system-ui, sans-serif;
-  cursor: pointer;
   clip-path: polygon(13px 0, calc(100% - 13px) 0, 100% 13px, 100% calc(100% - 13px), calc(100% - 13px) 100%, 13px 100%, 0 calc(100% - 13px), 0 13px);
   transition: background-color .25s, transform .2s;
 }
