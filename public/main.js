@@ -1,4 +1,3 @@
-// Один камень, две половины. Скролл управляет сценой, текст живёт в обычном HTML.
 import * as T from './vendor/three.min.js';
 
 const root = document.documentElement, body = document.body;
@@ -8,102 +7,178 @@ const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), mix = (a, b, t) 
 const smooth = t => t * t * (3 - 2 * t), TAU = Math.PI * 2;
 const rng = s => () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
-/* ---------- Текст ---------- */
-const pins = $$('[data-fade]'), scenes = $$('[data-scene]'), items = $$('.services li'), servicesEl = $('.services');
-let active = 0, night = 0;
+const REST = 4000, life = { at: 0, start: null };
+function wake() { life.at = performance.now(); life.start?.(); }
+for (const e of ['pointermove', 'pointerdown', 'keydown', 'input', 'scroll', 'focusin']) addEventListener(e, wake, { passive: true });
+
+const pins = $$('[data-fade]'), scenes = $$('[data-scene]'), items = $$('.services li'), links = $$('header nav a');
+let active = -1, night = 0;
 const LIGHT = [233, 236, 241], DARK = [11, 13, 17], themeMeta = $('meta[name=theme-color]');
+const isDark = el => el.dataset.tone === 'dark' ? 1 : 0;
+const trip = { on: false, e: 0, to: 0, text: 1, night: 0, tone: 0 };
 function onScroll() {
-  const vh = innerHeight, now = scenes.find(el => { const r = el.getBoundingClientRect(); return r.top <= vh * .63 && r.bottom > vh * .63; });
-  if (now) body.dataset.tone = now.dataset.tone;
-  // Цвет фона зависит от положения, а не от времени: при резком скролле он не отстаёт
-  night = scenes.reduce((v, el, i) => i ? mix(v, el.dataset.tone === 'dark' ? 1 : 0, clamp((.76 - el.getBoundingClientRect().top / vh) / .26)) : v, scenes[0].dataset.tone === 'dark' ? 1 : 0);
+  const vh = innerHeight, now = scenes.findLast(el => el.getBoundingClientRect().top <= vh * .63) ?? scenes[0];
+  night = trip.on ? mix(trip.night, trip.tone, trip.e)
+    : scenes.reduce((v, el, i) => i ? mix(v, isDark(el), clamp((.76 - el.getBoundingClientRect().top / vh) / .26)) : v, isDark(scenes[0]));
+  body.dataset.tone = trip.on ? (night > .5 ? 'dark' : 'light') : now.dataset.tone;
   const paint = `rgb(${LIGHT.map((v, i) => Math.round(mix(v, DARK[i], night)))})`;
-  root.style.backgroundColor = paint; themeMeta.content = paint;
+  root.style.backgroundColor = paint; root.style.setProperty('--paint', paint); themeMeta.content = paint;
+  const here = trip.on ? scenes[stage] : now;
+  for (const a of links) a.hash === `#${here.id}` ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current');
   for (const el of pins) {
     const r = el.closest('[data-scene]').getBoundingClientRect(), first = el.closest('.hero'), last = el.closest('.contact');
-    const enter = first ? 1 : clamp((vh * (last ? .6 : .38) - r.top) / (vh * .3)), leave = last ? 1 : clamp((r.bottom - vh * .66) / (vh * .28));
-    const o = Math.min(enter, leave);
-    el.style.opacity = o.toFixed(3); el.style.visibility = o < .01 && !el.contains(document.activeElement) ? 'hidden' : '';
+    const enter = first ? 1 : clamp((vh * (last ? .6 : .38) - r.top) / (vh * .3)), leave = last ? 1 : clamp((r.bottom - vh * .55) / (vh * .28));
+    el.style.opacity = (Math.min(enter, leave) * trip.text).toFixed(3);
   }
-  const r = servicesEl.getBoundingClientRect(), p = clamp(-r.top / Math.max(1, r.height - vh));
-  active = Math.min(items.length - 1, Math.floor(p * items.length));
-  items.forEach((el, i) => el.classList.toggle('on', i === active));
 }
-addEventListener('scroll', onScroll, { passive: true });
-// Скрытый по скроллу текст должен показываться, когда до него дошли клавишей Tab
-addEventListener('focusin', onScroll);
+
+items.forEach((el, i) => {
+  el.addEventListener('pointerenter', () => { active = i; el.classList.add('on'); });
+  el.addEventListener('pointerleave', () => { active = -1; el.classList.remove('on'); });
+});
+
+const STEP = 1050, JUMP = 1500;
+const touchOnly = matchMedia('(pointer: coarse) and (hover: none)');
+const typing = () => touchOnly.matches && document.activeElement?.matches('input, textarea');
+const wave = t => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+const nearest = () => { const line = scrollY + innerHeight * .5; return Math.max(0, scenes.findLastIndex(el => el.offsetTop <= line)); };
+let stage = nearest(), glide = 0;
+const bounds = i => { const max = root.scrollHeight - innerHeight, a = Math.min(scenes[i].offsetTop, max); return [a, Math.max(a, Math.min(max, scenes[i].offsetTop + scenes[i].offsetHeight - innerHeight))]; };
+
+function animate(ms, tick, done) {
+  cancelAnimationFrame(glide); const t0 = performance.now();
+  const step = now => {
+    const t = clamp((now - t0) / ms); tick(t); wake();
+    if (t < 1) { glide = requestAnimationFrame(step); return; }
+    glide = 0; done?.();
+  };
+  glide = requestAnimationFrame(step);
+}
+function slide(to, ms = STEP) {
+  if (calm.matches) { scrollTo(0, to); return; }
+  const from = scrollY; if (Math.abs(to - from) < 1) return;
+  animate(ms, t => { scrollTo(0, mix(from, to, wave(t))); onScroll(); });
+}
+function go(i, end = false) {
+  i = clamp(i, 0, scenes.length - 1); const far = Math.abs(i - stage) > 1, [a, b] = bounds(i), to = end ? b : a;
+  stage = i;
+  if (!far || calm.matches) { slide(to); return; }
+  Object.assign(trip, { on: true, e: 0, to, night, tone: isDark(scenes[i]) }); let moved = false;
+  animate(JUMP, t => {
+    trip.e = wave(t); trip.text = t < .3 ? 1 - t / .3 : clamp((t - .55) / .4);
+    if (!moved && t >= .3) { moved = true; scrollTo(0, to); }
+    onScroll();
+  }, () => { trip.on = false; trip.text = 1; onScroll(); });
+}
+function step(dir) {
+  if (glide) return;
+  const i = stage + dir; if (i < 0 || i >= scenes.length) return;
+  go(i, dir < 0);
+}
+
+const wheel = { t: 0, dir: 0, sum: 0, soft: 0, floor: 0, spent: false, inner: false };
+addEventListener('wheel', e => {
+  if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+  e.preventDefault();
+  const d = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1), m = Math.abs(d); if (!m) return;
+  const gap = e.timeStamp - wheel.t, dir = Math.sign(d); wheel.t = e.timeStamp;
+  const fresh = gap > 160; wheel.soft = fresh ? m : mix(wheel.soft, m, .35);
+  if (glide) { wheel.floor = wheel.soft; wheel.dir = dir; wheel.spent = true; return; }
+  wheel.floor = Math.min(wheel.floor, wheel.soft);
+  if (fresh || dir !== wheel.dir || (wheel.spent && wheel.soft > wheel.floor * 2 + 8)) Object.assign(wheel, { dir, sum: 0, spent: false, inner: false, floor: wheel.soft });
+  if (wheel.spent) return;
+  const [a, b] = bounds(stage);
+  if (wheel.inner || (dir > 0 ? scrollY < b - 2 : scrollY > a + 2)) { wheel.inner = true; scrollTo(0, clamp(scrollY + d, a, b)); return; }
+  wheel.sum += m; if (wheel.sum < 12) return;
+  wheel.spent = true; wheel.floor = wheel.soft; step(dir);
+}, { passive: false });
+
+const finger = { on: false, y: 0, t: 0, v: 0, mode: '' };
+addEventListener('touchstart', e => {
+  finger.on = e.touches.length === 1 && !typing() && (visualViewport?.scale ?? 1) < 1.01;
+  Object.assign(finger, { y0: e.touches[0].clientY, y: e.touches[0].clientY, t: e.timeStamp, v: 0, mode: glide ? 'done' : '' });
+}, { passive: true });
+addEventListener('touchmove', e => {
+  if (!finger.on || e.touches.length > 1) { finger.on = false; return; }
+  const y = e.touches[0].clientY, d = finger.y - y, all = finger.y0 - y, dir = Math.sign(all);
+  if (!finger.mode) {
+    if (dir < 0 && stage === 0 && scrollY < 1) { finger.on = false; return; }
+    if (Math.abs(all) < 6) return;
+    const [a, b] = bounds(stage); finger.mode = (dir > 0 ? scrollY < b - 2 : scrollY > a + 2) ? 'inner' : 'step';
+  }
+  if (e.cancelable) e.preventDefault();
+  if (finger.mode === 'inner') {
+    const [a, b] = bounds(stage); scrollTo(0, clamp(scrollY + d, a, b));
+    finger.v = mix(finger.v, d / Math.max(1, e.timeStamp - finger.t), .5);
+  } else if (finger.mode === 'step' && Math.abs(all) > 28) { finger.mode = 'done'; step(dir); }
+  finger.y = y; finger.t = e.timeStamp;
+}, { passive: false });
+addEventListener('touchend', () => {
+  if (finger.on && finger.mode === 'inner' && Math.abs(finger.v) > .2) { const [a, b] = bounds(stage); slide(clamp(scrollY + finger.v * 260, a, b), 500); }
+  finger.on = false;
+}, { passive: true });
+
+addEventListener('keydown', e => {
+  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select')) return;
+  if (e.key === ' ' && e.target.closest?.('a, button')) return;
+  const dir = { ArrowDown: 1, PageDown: 1, ' ': e.shiftKey ? -1 : 1, ArrowUp: -1, PageUp: -1 }[e.key];
+  if (!dir && e.key !== 'Home' && e.key !== 'End') return;
+  e.preventDefault(); if (glide) return;
+  if (!dir) { go(e.key === 'Home' ? 0 : scenes.length - 1); return; }
+  const [a, b] = bounds(stage);
+  if (dir > 0 ? scrollY < b - 2 : scrollY > a + 2) slide(clamp(scrollY + dir * innerHeight * .7, a, b), 500); else step(dir);
+});
+
+const indexOf = hash => scenes.findIndex(el => `#${el.id}` === hash);
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[href^="#"]'); if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  const i = indexOf(a.hash); if (i < 0) return;
+  e.preventDefault(); if (location.hash !== a.hash) history.pushState(null, '', i ? a.hash : location.pathname);
+  stage = nearest(); trip.on = false; trip.text = 1; go(i);
+  scenes[i].tabIndex = -1; scenes[i].focus({ preventScroll: true });
+});
+history.scrollRestoration = 'auto';
+addEventListener('popstate', () => go(Math.max(0, indexOf(location.hash))));
+addEventListener('focusin', e => {
+  const i = scenes.findIndex(el => el !== e.target && el.contains(e.target));
+  if (i >= 0 && i !== stage && !touchOnly.matches) go(i);
+});
+
+let calmDown = 0;
+addEventListener('scroll', () => {
+  onScroll(); if (glide) return;
+  clearTimeout(calmDown);
+  calmDown = setTimeout(() => {
+    if (glide) return; stage = nearest(); if (typing() || finger.on) return;
+    const [a, b] = bounds(stage); if (scrollY < a - 2 || scrollY > b + 2) slide(clamp(scrollY, a, b), 600);
+  }, 180);
+}, { passive: true });
+addEventListener('resize', () => { if (!glide && !typing()) scrollTo(0, bounds(stage)[0]); onScroll(); });
 onScroll();
 
-/* ---------- Доводка: между секциями не останавливаемся ----------
-   Пока человек крутит сам, не вмешиваемся. Как только движение перешло в инерцию, подхватываем его
-   на той же скорости и мягко доводим до секции: без остановки и повторного разгона. */
-const settle = { timer: 0, raf: 0, dir: 1, y: scrollY, t: 0, speed: 0, touch: false, byTouch: false, wheel: 0, fade: 0 };
-const PULL = 6;
-function rest(y) {
-  const vh = innerHeight;
-  for (let i = 0; i < scenes.length - 1; i++) {
-    const a = Math.max(scenes[i].offsetTop, scenes[i].offsetTop + scenes[i].offsetHeight - vh), b = scenes[i + 1].offsetTop;
-    if (y > a + 2 && y < b - 2) { const p = (y - a) / (b - a); return (settle.dir > 0 ? p > .15 : p > .85) ? b : a; }
-  }
-  return null;
-}
-// Палец на экране или открыта клавиатура телефона
-const busy = () => settle.touch || settle.raf || (matchMedia('(pointer: coarse)').matches && document.activeElement?.matches('input, textarea'));
-function arm() { clearTimeout(settle.timer); settle.timer = setTimeout(() => { settle.speed = 0; glide(); }, 110); }
-function glide(coast = false) {
-  if (busy()) return;
-  const to = rest(scrollY); if (to === null) return;
-  const way = Math.sign(to - scrollY);
-  if (coast && way !== settle.dir) return;
-  clearTimeout(settle.timer);
-  if (calm.matches) { if (!coast) scrollTo(0, to); else arm(); return; }
-  // Пружина без перелёта; u — общая скорость страницы
-  let pos = scrollY, set = pos, prev = performance.now(), u = way === settle.dir ? Math.min(settle.speed, PULL * Math.abs(to - pos)) : 0;
-  settle.dir = way;
-  const step = now => {
-    const dt = clamp((now - prev) / 1000, .001, .04); prev = now;
-    // Сколько за кадр прошла сама инерция: добавляем только недостающее
-    const own = Math.abs(scrollY - set) > 1 ? (scrollY - set) * way : 0; if (own) pos = scrollY;
-    const left = (to - pos) * way;
-    u += (PULL * PULL * left - 2 * PULL * u) * dt;
-    pos += way * Math.max(0, Math.max(u, 30) * dt - Math.max(0, own));
-    if ((to - pos) * way <= .5) { scrollTo(0, own > 0 && left <= 0 ? scrollY : to); settle.raf = 0; settle.y = scrollY; settle.speed = 0; return; }
-    scrollTo(0, pos); set = scrollY; settle.raf = requestAnimationFrame(step);
-  };
-  settle.raf = requestAnimationFrame(step);
-}
-function release() { cancelAnimationFrame(settle.raf); settle.raf = 0; settle.fade = 0; arm(); }
-addEventListener('scroll', () => {
-  const now = performance.now(), d = scrollY - settle.y, dt = now - settle.t; settle.y = scrollY; settle.t = now;
-  if (settle.raf) return;
-  if (Math.abs(d) > .5) { settle.dir = Math.sign(d); if (dt > 4) settle.speed = dt > 100 ? 0 : mix(settle.speed, Math.abs(d) / dt * 1000, .5); }
-  arm();
-  if (settle.fade >= 4 || (settle.byTouch && !settle.touch && settle.speed)) glide(true);
-}, { passive: true });
-addEventListener('wheel', e => {
-  const d = e.deltaY, m = Math.abs(d); if (m < .01) return;
-  // Встречное движение сразу возвращает управление; попутное доводке не мешает
-  if (settle.raf) { if (Math.sign(d) !== settle.dir) release(); return; }
-  settle.byTouch = false;
-  // Инерция тачпада: шаги идут подряд и заметно убывают. У колеса мыши они одинаковые
-  if (m < settle.wheel) settle.fade++; else if (m > settle.wheel * 1.1 + 1) settle.fade = 0;
-  settle.wheel = m; arm();
-}, { passive: true });
-for (const e of ['keydown', 'pointerdown']) addEventListener(e, release, { passive: true });
-addEventListener('touchstart', () => { settle.touch = settle.byTouch = true; release(); }, { passive: true });
-for (const e of ['touchend', 'touchcancel']) addEventListener(e, ev => { settle.touch = ev.touches.length > 0; arm(); }, { passive: true });
-
-/* ---------- Форма: макет, данные никуда не уходят ---------- */
-const form = $('.ask'), note = $('.ask [role=status]'), ask = { fill: 0, flash: 0 };
-const fields = $$('.field > :first-child', form);
+const form = $('.ask'), note = $('#note'), send = $('button', form), ask = { fill: 0, flash: 0 };
+const fields = $$('.field > :first-child', form), mail = $('.mail')?.textContent;
+const FAIL = `We couldn’t send your message. ${mail ? `Please write to ${mail}.` : 'Please try again later.'}`;
+function say(text, bad = false) { note.textContent = text; note.classList.toggle('bad', bad); }
 form.addEventListener('input', e => {
   if (e.target.tagName === 'TEXTAREA') { e.target.style.height = 'auto'; e.target.style.height = e.target.scrollHeight + 'px'; }
-  ask.fill = fields.filter(f => f.value.trim()).length / 3; note.textContent = '';
+  e.target.removeAttribute('aria-invalid'); ask.fill = fields.filter(f => f.value.trim()).length / 3; say('');
 });
-form.addEventListener('submit', e => e.preventDefault());
-$('button', form).addEventListener('click', () => { ask.flash = 1; note.textContent = 'This form is a preview and does not send yet. Please email or call us.'; });
+form.addEventListener('submit', async e => {
+  e.preventDefault(); if (send.disabled) return;
+  const data = Object.fromEntries(new FormData(form)); send.disabled = true; say('Sending…');
+  try {
+    const res = await fetch(form.action, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data), signal: AbortSignal.timeout(45000) });
+    const out = await res.json().catch(() => ({}));
+    if (res.ok && out.ok) { form.reset(); fields.forEach(f => { f.style.height = ''; }); ask.fill = 0; ask.flash = 1; wake(); say('Thank you. We got your message and will reply soon.'); }
+    else if (out.errors) {
+      const bad = fields.filter(f => out.errors[f.name]); bad.forEach(f => f.setAttribute('aria-invalid', 'true')); bad[0]?.focus();
+      say(Object.values(out.errors).join(' '), true);
+    } else say(res.status === 429 ? 'Too many messages in a row. Please try again in 10 minutes.' : FAIL, true);
+  } catch { say(FAIL, true); }
+  send.disabled = false;
+});
 
-/* ---------- Шум и форма ---------- */
 const hash = (x, y, z) => { let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 1274126177); h = Math.imul(h ^ h >>> 13, 1103515245); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
 function noise(x, y, z) {
   const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z), u = smooth(x - i), v = smooth(y - j), w = smooth(z - k);
@@ -123,7 +198,6 @@ function radius(x, y, z) {
 }
 const crack = (y, z) => noise(y * 1.5 + 2, z * 1.5, 1) * .10 + noise(y * 4.2, z * 4.2, 6) * .035 + noise(y * 12, z * 12, 9) * .010;
 
-// Внешняя корка: сфера из шести сеток, затем разрез по поверхности трещины
 function shell(n) {
   const pos = [], idx = [], seen = new Map();
   const at = (f, i, j) => {
@@ -152,7 +226,6 @@ function shell(n) {
   return s => { const h = new T.BufferGeometry(); h.setAttribute('position', new T.BufferAttribute(new Float32Array(out[s][0]), 3)); h.setAttribute('normal', new T.BufferAttribute(new Float32Array(out[s][1]), 3)); return h; };
 }
 
-// Плоскость скола: корка, полосы агата и полость
 const SEG = 220, edge = [];
 for (let i = 0; i < SEG; i++) {
   const c = Math.cos(i / SEG * TAU), s = Math.sin(i / SEG * TAU); let lo = .2, hi = 1.6;
@@ -174,7 +247,6 @@ function cut(side, rings) {
     if (i < rings) { const A = i * SEG + j, B = i * SEG + (j + 1) % SEG, C = A + SEG, D = B + SEG; side > 0 ? idx.push(A, C, B, B, C, D) : idx.push(A, B, C, B, D, C); }
   }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('aU', new T.BufferAttribute(new Float32Array(u), 1)); g.setIndex(idx); g.computeVertexNormals();
-  // Нормаль половины x>0 смотрит в сторону -x
   if (g.attributes.normal.getX(rings * SEG - 5) * side > 0) { const q = g.index.array; for (let i = 0; i < q.length; i += 3) { const x = q[i]; q[i] = q[i + 1]; q[i + 1] = x; } g.computeVertexNormals(); }
   return g;
 }
@@ -184,7 +256,6 @@ function crystalGeo() {
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('aTip', new T.BufferAttribute(new Float32Array(tip), 1)); g.computeVertexNormals(); return g;
 }
 
-/* ---------- Поверхность камня ---------- */
 async function surface() {
   const read = async src => { const im = new Image(); im.src = src; await im.decode(); const c = document.createElement('canvas'); c.width = c.height = 1024; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0); return x.getImageData(0, 0, 1024, 1024).data; };
   const base = new URL('img/', import.meta.url), [h, t] = await Promise.all([read(base + 'stone-height.jpg'), read(base + 'stone-tone.jpg')]);
@@ -219,14 +290,12 @@ const V3 = 'varying vec3 vOP, vON;', V3M = 'vOP=position; vON=normal;';
 const ROCK = `Rock A=rockAt(.52,1.35), B=rockAt(2.1,.75); float tone=A.tone*.62+B.tone*.38, hh=A.h*.6+B.h*.4;
  vec3 rockN=normalize(A.n+B.n-normalize(vON)); vec3 rockC=mix(vec3(.018,.020,.024),vec3(.17,.178,.195),smoothstep(.12,.86,tone)); rockC=mix(rockC,vec3(.42,.45,.50),smoothstep(.70,.95,B.tone)*.55); rockC*=mix(.42,1.12,smoothstep(.15,.7,hh));`;
 
-/* ---------- Сцена ---------- */
 async function start() {
   const canvas = $('#stone'), small = Math.min(innerWidth, innerHeight) < 600;
   const R = new T.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
   R.toneMapping = T.NeutralToneMapping; R.shadowMap.enabled = true; R.shadowMap.type = T.PCFShadowMap;
   const scene = new T.Scene(), FOV = 26, HH = 2, DIST = HH / Math.tan(FOV / 2 * Math.PI / 180), cam = new T.PerspectiveCamera(FOV, 1, 1, 40); cam.position.z = DIST;
 
-  // Студия: большие мягкие окна света, из них же получаются отражения
   const studio = new T.Scene(), panel = (w, h, x, y, z, c, k) => { const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: new T.Color(c).multiplyScalar(k), side: T.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); studio.add(m); };
   studio.add(new T.Mesh(new T.IcosahedronGeometry(20, 2), new T.MeshBasicMaterial({ color: 0x15181d, side: T.BackSide })));
   panel(7, 5, -5, 7, 4, 0xffffff, 9); panel(2, 9, 8, 1, 2, 0xdfeaff, 7); panel(1.2, 9, -8, 0, -3, 0x9dc0ff, 9); panel(10, 2, 0, -8, 2, 0x5b7fc0, .8); panel(1, 5, 2.5, 2, 9, 0xffffff, 2.5);
@@ -275,29 +344,28 @@ async function start() {
     return { g, side, lamp, q: new T.Quaternion() };
   });
 
-  // Крошка от скола
   const CR = small ? 34 : 70, cg = new T.IcosahedronGeometry(1, 3), cp = cg.attributes.position;
   for (let i = 0; i < cp.count; i++) { const x = cp.getX(i), y = cp.getY(i), z = cp.getZ(i), k = radius(z, x, y) + .10 * noise(x * 2, y * 2, z * 2); cp.setXYZ(i, x * k, y * k * .8, z * k); } cg.computeVertexNormals();
   const crumbs = new T.InstancedMesh(cg, rockMat, CR); crumbs.castShadow = crumbs.receiveShadow = true; crumbs.frustumCulled = false; scene.add(crumbs);
   const cr = rng(5), bits = Array.from({ length: CR }, () => { const a = cr() * TAU; return { a, y: (cr() - .5) * 2, r: .8 + cr() * 1.5, s: .012 + .06 * cr() ** 4, v: .4 + cr(), ax: new T.Vector3(cr() - .5, cr() - .5, cr() - .5).normalize(), z: cr() }; });
 
-  // Пыль в луче света
   const dg = new T.BufferGeometry(), DN = small ? 160 : 380, dp = new Float32Array(DN * 3); for (let i = 0; i < DN; i++) { dp[i * 3] = (cr() - .5) * 9; dp[i * 3 + 1] = (cr() - .5) * 5; dp[i * 3 + 2] = (cr() - .5) * 4; }
   dg.setAttribute('position', new T.BufferAttribute(dp, 3));
   const blob = (stops) => { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'), gr = x.createRadialGradient(128, 128, 0, 128, 128, 128); stops.forEach(([o, s]) => gr.addColorStop(o, s)); x.fillStyle = gr; x.fillRect(0, 0, 256, 256); return new T.CanvasTexture(c); };
   const dust = new T.Points(dg, new T.PointsMaterial({ map: blob([[0, '#fff'], [1, '#fff0']]), color: 0x8db8ff, size: .022, transparent: true, opacity: 0, depthWrite: false, blending: T.AdditiveBlending })); scene.add(dust);
   const shade = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map: blob([[0, 'rgba(16,22,34,.55)'], [.45, 'rgba(16,22,34,.20)'], [1, 'rgba(16,22,34,0)']]), transparent: true, depthWrite: false, toneMapped: false })); shade.position.z = -1.2; scene.add(shade);
 
-  /* Ключи: [x, y, масштаб, rx, ry, rz], x и y в долях половины экрана */
   const one = (p, o = .012) => ({ l: p, r: p, o, b: 0, k: 0 }), two = (l, r, b = 1, k = 0) => ({ l, r, o: .04, b, k });
   const wide = {
-    hero: [one([.43, .0, 1.38, .14, -.32, .10], .062)], split: [two([-.34, -.02, .98, .10, -1.02, .05], [.34, -.02, .98, .10, 1.02, -.05]), two([-.36, -.02, .98, .14, -1.22, .12], [.36, -.02, .98, .14, 1.22, -.12])],
-    services: [two([-.50, 0, 1.92, .05, -1.32, .1], [1.75, .5, 1.3, .3, 1.9, -.4], .7, 1), two([-.50, 0, 1.92, .12, -1.62, -.35], [1.75, .5, 1.3, .3, 1.9, -.4], .7, 1)],
+    hero: [one([.43, .0, 1.38, .14, -.32, .10], .062)], split: [two([-.36, -.02, .98, .14, -1.22, .12], [.36, -.02, .98, .14, 1.22, -.12])],
+    services: [two([-.50, 0, 1.92, .12, -1.62, -.35], [1.75, .5, 1.3, .3, 1.9, -.4], .7, 1)],
+    work: [two([-.16, -.74, .74, .30, -.95, -.5], [.93, .62, .82, .25, .95, .35], .8)],
     contact: [one([.56, .04, 1.06, .12, -.40, -.08], .03)],
   };
   const tall = {
-    hero: [one([0, .36, .84, .14, -.32, .10], .055)], split: [two([-.47, .02, .43, .10, -1.1, .05], [.47, .02, .43, .10, 1.1, -.05], .5), two([-.47, .02, .43, .14, -1.25, .12], [.47, .02, .43, .14, 1.25, -.12], .5)],
-    services: [two([0, .60, .80, .05, -1.35, .1], [2.6, .6, .7, .3, 1.9, -.4], .4, 1), two([0, .60, .80, .12, -1.62, -.35], [2.6, .6, .7, .3, 1.9, -.4], .4, 1)],
+    hero: [one([0, .36, .84, .14, -.32, .10], .055)], split: [two([-.47, .02, .43, .14, -1.25, .12], [.47, .02, .43, .14, 1.25, -.12], .5)],
+    services: [two([0, .60, .80, .12, -1.62, -.35], [2.6, .6, .7, .3, 1.9, -.4], .4, 1)],
+    work: [two([-.95, .30, .42, .2, -.8, -.3], [.80, .72, .42, .2, .85, .3], .6)],
     contact: [one([0, .54, .58, .12, -.40, -.08], .03)],
   };
   let quality = 1, slow = 0, frames = -150, before = 0, tune = true;
@@ -306,8 +374,8 @@ async function start() {
     W = innerWidth; H = canvas.clientHeight || innerHeight; const asp = W / H, vh = innerHeight; portrait = asp < .95; hw = HH * asp;
     const fit = portrait ? Math.min(1.15, asp / .46) : Math.min(1, asp / 1.5), set = portrait ? tall : wide, max = root.scrollHeight - vh;
     const sc = k => ({ ...k, l: k.l.map((v, i) => i === 2 ? v * fit : v), r: k.r.map((v, i) => i === 2 ? v * fit : v) });
-    keys = scenes.flatMap(el => { const y = el.offsetTop, st = set[el.dataset.scene].map(sc); return st.length > 1 ? [[y, st[0]], [y + el.offsetHeight - vh, st[1]]] : el.dataset.scene === 'contact' ? [[Math.min(y, max), st[0]]] : [[y + Math.max(0, el.offsetHeight - vh) / 2, st[0]]]; });
-    R.setPixelRatio(Math.min(devicePixelRatio || 1, small ? 1.6 : 2) * quality); R.setSize(W, H, false); cam.aspect = asp; cam.updateProjectionMatrix(); onScroll();
+    keys = scenes.map(el => [Math.min(el.offsetTop, max), sc(set[el.dataset.scene][0])]);
+    R.setPixelRatio(Math.min(devicePixelRatio || 1, small ? 1.6 : 2) * quality); R.setSize(W, H, false); cam.aspect = asp; cam.updateProjectionMatrix(); wake();
   }
   function sample(y) {
     if (y >= keys.at(-1)[0]) return keys.at(-1)[1];
@@ -321,11 +389,18 @@ async function start() {
   addEventListener('pointermove', e => { if (e.pointerType === 'touch') return; mouse.on = true; mouse.x = e.clientX / W * 2 - 1; mouse.y = 1 - e.clientY / H * 2; });
   root.addEventListener('pointerleave', () => { mouse.on = false; mouse.x = mouse.y = 0; });
   const eu = new T.Euler(0, 0, 0, 'XYZ'), off = new T.Vector3(), mt = new T.Matrix4(), mq = new T.Quaternion(), ms = new T.Vector3(), mp = new T.Vector3();
-  let sy = scrollY, last = 0, clock = 0, dark = night, focus = 0, askOpen = 0, intro = calm.matches ? 1 : 0;
+  let sy = scrollY, last = 0, clock = 0, dark = night, focus = 0, pick = 0, askOpen = 0, pace = 1, from = null, intro = calm.matches ? 1 : 0;
+
+  const lifted = s => { const lift = Math.max(0, scrollY - contact.offsetTop) / H * 2, up = p => p.map((v, i) => i === 1 ? v + lift : v); return { ...s, l: up(s.l), r: up(s.r) }; };
+  const blend = (a, b, t) => { const v = (p, q) => p.map((x, i) => mix(x, q[i], t)); return { l: v(a.l, b.l), r: v(a.r, b.r), o: mix(a.o, b.o, t), b: mix(a.b, b.b, t), k: mix(a.k, b.k, t) }; };
+  let shown = null, running = false;
+  function run() { if (running || document.hidden) return; running = true; last = performance.now(); requestAnimationFrame(frame); }
+  life.start = run;
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
 
   function frame(now) {
-    const dt = Math.min(.04, (now - last) / 1000 || .016); last = now; const still = calm.matches, ease = k => still ? 1 : 1 - Math.exp(-dt * k);
-    // Не тянет — снижаем разрешение. Если не помогло (частоту режет сам браузер), возвращаем чёткость
+    if (document.hidden) { running = false; return; }
+    const dt = clamp((now - last) / 1000, .001, .04); last = now; const still = calm.matches, ease = k => still ? 1 : 1 - Math.exp(-dt * k);
     if (tune && ++frames > 50) {
       slow = slow ? mix(slow, dt, .05) : dt;
       if (frames > 110) {
@@ -334,13 +409,13 @@ async function start() {
         slow = frames = 0;
       }
     }
-    if (!still) clock += dt;
-    sy += (scrollY - sy) * ease(9); intro += (1 - intro) * ease(1.9);
+    const idle = now - life.at > REST; pace += ((idle ? 0 : 1) - pace) * ease(idle ? 2 : 3);
+    if (!still) clock += dt * pace;
+    sy = trip.on ? scrollY : sy + (scrollY - sy) * ease(9); intro += (1 - intro) * ease(1.9);
     dark += (night - dark) * ease(18);
     if (!still) { mouse.tx += (mouse.x - mouse.tx) * ease(3); mouse.ty += (mouse.y - mouse.ty) * ease(3); }
-    const s = { ...sample(sy) }, top = contact.offsetTop, lift = Math.max(0, scrollY - top) / H * 2;
-    s.l = s.l.map((v, i) => i === 1 ? v + lift : v); s.r = s.r.map((v, i) => i === 1 ? v + lift : v);
-    // Каждое заполненное поле приоткрывает камень, кнопка — вспышка внутри
+    if (trip.on && !from) from = shown ?? sample(sy);
+    const s = trip.on ? blend(from, sample(trip.to), trip.e) : lifted(sample(sy)), top = contact.offsetTop; if (!trip.on) from = null; shown = s;
     const near = clamp(1 - (top - sy) / (H * .5)); ask.flash *= still ? 0 : Math.exp(-dt * 1.6); askOpen += (near * (ask.fill * .20 + ask.flash * .16) - askOpen) * ease(3.5);
     const whole = 1 - clamp(s.b * 3), dx = (mouse.x - s.l[0]) * hw, dy = (mouse.y - s.l[1]) * HH;
     mouse.near += ((mouse.on && !still ? Math.exp(-(dx * dx + dy * dy) / (s.l[2] * s.l[2]) * .9) : 0) - mouse.near) * ease(4);
@@ -352,7 +427,7 @@ async function start() {
       g.position.set(p[0] * hw, p[1] * HH + (still ? 0 : Math.sin(clock * .6 + (1 - whole) * side) * .022), 0).add(off); g.scale.setScalar(p[2] * mix(.86, 1, intro));
       lamp.intensity = (.35 + 1.1 * dark) * p[2] * p[2] * (.35 + clamp(open * 9 + s.b));
     });
-    uni.uGlow.value = mix(1.3, 1.25, dark) + ask.flash * near * 5; uni.uPick.value = s.k; const goal = [2.2, .75, -.75, -2.2][active] ?? 0; focus += (goal - focus) * ease(3.2); uni.uFocus.value = focus;
+    uni.uGlow.value = mix(1.3, 1.25, dark) + ask.flash * near * 5; pick += ((active < 0 ? 0 : 1) - pick) * ease(5); uni.uPick.value = s.k * pick; const goal = active < 0 ? focus : mix(2.2, -2.2, active / (items.length - 1)); focus += (goal - focus) * ease(3.2); uni.uFocus.value = focus;
     const cx = (s.l[0] + s.r[0]) / 2 * hw * (1 - s.k) + s.l[0] * hw * s.k, cy = (s.l[1] + s.r[1]) / 2 * HH, cs = Math.max(s.l[2], .55);
     bits.forEach((c, i) => {
       const e = clamp(s.b * 1.4 - c.z * .4), a = c.a + clock * .035 * c.v + sy * .00022, rad = c.r * e * cs * 1.15;
@@ -361,10 +436,11 @@ async function start() {
     dust.material.opacity = .55 * dark; dust.rotation.y = clock * .012; dust.position.y = sy * .00012;
     shade.position.x = s.l[0] * hw * 1.05; shade.position.y = s.l[1] * HH - s.l[2] * 1.18; shade.scale.set(s.l[2] * 3, s.l[2] * .42, 1); shade.material.opacity = (1 - dark) * whole;
     scene.environmentIntensity = mix(1.0, .62, dark); key.intensity = mix(3.4, 2.6, dark); rim.intensity = mix(.6, 5, dark);
-    R.render(scene, cam); requestAnimationFrame(frame);
+    R.render(scene, cam);
+    if (idle && pace < .01 && !trip.on && Math.abs(scrollY - sy) < .5) { running = false; return; }
+    requestAnimationFrame(frame);
   }
   layout(); addEventListener('resize', layout); document.fonts?.ready.then(layout); new ResizeObserver(layout).observe($('main'));
-  await R.compileAsync(scene, cam); requestAnimationFrame(t => { last = t; frame(t); canvas.classList.add('ready'); });
+  await R.compileAsync(scene, cam); canvas.classList.add('ready'); wake();
 }
-// Сначала показываем текст, потом собираем сцену
 requestAnimationFrame(() => setTimeout(() => start().catch(e => { console.error(e); $('#stone').remove(); }), 60));

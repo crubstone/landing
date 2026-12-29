@@ -96,27 +96,57 @@ main {
 }
 
 header {
-  position: absolute;
+  position: fixed;
   inset: 0 0 auto;
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: clamp(20px, 2.6vw, 40px);
-  padding: 22px var(--pad);
-  font-size: 16px;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px var(--pad);
+  font-size: 17px;
+  font-weight: 500;
+}
+
+header::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 -28px;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--paint, var(--pale));
+  mask-image: linear-gradient(#000 35%, transparent);
+  -webkit-mask-image: linear-gradient(#000 35%, transparent);
 }
 
 header a {
-  padding: 10px 0;
+  display: block;
+  padding: 12px 0;
 }
 
-header .name {
-  margin-right: auto;
+header nav {
+  display: flex;
+  gap: clamp(16px, 2.6vw, 40px);
+}
+
+header nav a {
+  background: linear-gradient(currentColor, currentColor) 0 calc(100% - 9px) / 0 2px no-repeat;
+  transition: background-size .45s cubic-bezier(.16, 1, .3, 1);
+}
+
+header nav a:hover,
+header nav a[aria-current] {
+  background-size: 100% 2px;
 }
 
 header .name svg {
-  width: 150px;
-  height: 26px;
+  width: clamp(104px, 30vw, 150px);
+  height: auto;
+}
+
+.links a,
+.foot a {
+  transition: color .3s;
 }
 
 .foot a:hover {
@@ -176,22 +206,12 @@ h2 {
   display: block;
 }
 
-.split {
-  height: 230svh;
+.stage {
+  min-height: 100svh;
+  padding: clamp(84px, 12vh, 120px) var(--pad) clamp(28px, 7vh, 76px);
 }
 
-.services {
-  height: 380svh;
-}
-
-.pin {
-  position: sticky;
-  top: 0;
-  height: 100svh;
-  padding: clamp(28px, 7vh, 76px) var(--pad);
-}
-
-.split .pin {
+.split .stage {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -203,17 +223,74 @@ h2 {
   max-width: 36ch;
 }
 
-.services .pin {
+.services .stage {
   display: flex;
   align-items: center;
   justify-content: flex-end;
 }
 
-.services .pin>div {
+.services .stage>div {
   width: 46%;
 }
 
-.services h2 {
+.services .lead,
+.work .lead {
+  margin-top: 22px;
+  max-width: 36ch;
+}
+
+.services ul {
+  list-style: none;
+  padding: 0;
+  margin-top: clamp(28px, 6vh, 64px);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: clamp(10px, 2vh, 20px) 32px;
+  font-size: clamp(21px, 2.1vw, 34px);
+  font-weight: 600;
+  letter-spacing: -.025em;
+  line-height: 1.2;
+}
+
+.services li {
+  transition: color .3s;
+}
+
+.services li.on {
+  color: var(--blue);
+}
+
+.services li a,
+.links a {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: .22em;
+}
+
+.work .stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(28px, 4.4vw, 80px);
+}
+
+.shot {
+  display: block;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px #ffffff24, 0 30px 80px #000a;
+}
+
+.shot img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  height: auto;
+  object-fit: cover;
+  object-position: 0 0;
+}
+
+.hush {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -221,38 +298,22 @@ h2 {
   clip-path: inset(50%);
 }
 
-.services ul {
-  list-style: none;
-  padding: 0;
-  display: grid;
-  gap: clamp(20px, 4.4vh, 46px);
-}
-
-.services h3 {
-  font-size: clamp(32px, 4.5vw, 78px);
+.links {
+  margin-top: 28px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 28px;
+  font-size: 18px;
   font-weight: 600;
-  letter-spacing: -.042em;
-  line-height: 1;
 }
 
-.services p {
-  color: var(--soft);
-  margin-top: 12px;
-  font-size: clamp(17px, 1.3vw, 21px);
-  line-height: 1.4;
+.links a {
+  padding: 8px 0;
 }
 
-.js .services li {
-  opacity: .56;
-  transform: translateX(0);
-  transition: opacity .5s, transform .7s cubic-bezier(.16, 1, .3, 1);
+.links a:hover {
+  color: var(--blue);
 }
-
-.js .services li.on {
-  opacity: 1;
-  transform: translateX(-20px);
-}
-
 
 .contact {
   min-height: 100svh;
@@ -343,6 +404,23 @@ h2 {
   transition: background-color .25s, transform .2s;
 }
 
+.go button[disabled] {
+  opacity: .6;
+}
+
+.trap {
+  position: absolute;
+  left: -9999px;
+}
+
+.field> [aria-invalid] {
+  background: linear-gradient(#c4262e, #c4262e) 0 100% / 100% 2px no-repeat;
+}
+
+.go p.bad {
+  color: #b3202a;
+}
+
 .go button:hover {
   background: #0f4fb8;
 }
@@ -365,7 +443,6 @@ h2 {
 address {
   font-style: normal;
   font-weight: 500;
-  /* margin-top: clamp(24px, 4.4vh, 48px); */
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -433,12 +510,11 @@ address span {
 
   body,
   #stone,
-  .js .services li {
+  header nav a,
+  .links a,
+  .foot a,
+  .services li {
     transition: none;
-  }
-
-  .js .services li.on {
-    transform: none;
   }
 }
 
@@ -454,8 +530,8 @@ address span {
     font-size: clamp(42px, 12.4vw, 96px);
   }
 
-  .split .pin {
-    padding-top: 13svh;
+  .split .stage {
+    padding-top: max(13svh, 108px);
     padding-bottom: 20svh;
   }
 
@@ -463,30 +539,39 @@ address span {
     font-size: clamp(38px, 11vw, 80px);
   }
 
-  .services .pin {
+  .services .stage {
     align-items: flex-end;
     padding-bottom: 5svh;
   }
 
-  .services .pin>div {
+  .services .stage>div {
     width: 100%;
   }
 
+  .services .lead,
+  .work .lead {
+    margin-top: 14px;
+  }
+
   .services ul {
-    gap: 2.3svh;
+    margin-top: 3.4svh;
+    gap: 1.3svh 20px;
+    font-size: clamp(20px, 5.6vw, 40px);
   }
 
-  .services h3 {
-    font-size: clamp(27px, 8vw, 60px);
+  .work .stage {
+    grid-template-columns: 1fr;
+    align-content: end;
+    gap: 5svh;
+    padding-bottom: 6svh;
   }
 
-  .services p {
-    margin-top: 5px;
-    font-size: 16px;
+  .shot img {
+    aspect-ratio: 4 / 3;
   }
 
-  .js .services li.on {
-    transform: none;
+  .links {
+    margin-top: 16px;
   }
 
   .contact>div {
@@ -510,26 +595,24 @@ address span {
     gap: 12px;
   }
 
-  address {
-    flex-direction: column;
+  .foot {
+    flex-direction: column-reverse;
+    align-items: flex-start;
   }
 }
 
 @media (max-aspect-ratio: 95/100) and (max-height: 720px) {
-  .services p {
-    font-size: 15px;
-    line-height: 1.3;
-  }
-
-  .services h3 {
-    font-size: 25px;
-  }
-
-  .services ul {
-    gap: 1.6svh;
-  }
-
   .contact>div {
     padding-bottom: 2svh;
+  }
+}
+
+@media (max-width: 400px) {
+  header {
+    font-size: 15.5px;
+  }
+
+  header nav {
+    gap: 14px;
   }
 }
