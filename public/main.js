@@ -540,61 +540,42 @@ async function start() {
     seam.renderOrder = 5; seam.frustumCulled = false; g.add(seam); scene.add(g); return { g, hi, lo, deep: Math.max(...loop.map(v => v[2])) };
   }
   const strike = sprouts && forge(), shards = strike && scatter();
-  // What breaks off falls: it flies out of the crack, bounces off the stone and the floor, rolls, comes to rest lying down and melts away within a minute.
+  // What breaks off falls: it flies out of the crack, slides off the stone and drops out of sight below the screen.
   function scatter() {
-    const n = small ? 56 : 110, r = rng(77), geo = crystalGeo(), tone = new T.Color(), GRAVITY = 9, FLOOR = strike.lo; geo.center(); geo.computeBoundingBox();
-    const thick = geo.boundingBox.max.x, half = geo.boundingBox.max.y;
+    const n = small ? 56 : 110, r = rng(77), geo = crystalGeo(), tone = new T.Color(), GRAVITY = 9; geo.center();
     const mesh = new T.InstancedMesh(geo, new T.MeshStandardMaterial({ roughness: .3, metalness: .2, side: T.DoubleSide }), n);
-    const under = new T.InstancedMesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: blob([[0, 'rgba(10,16,30,.6)'], [.4, 'rgba(10,16,30,.28)'], [1, 'rgba(10,16,30,0)']]), transparent: true, depthWrite: false, toneMapped: false }), n);
     mesh.castShadow = mesh.receiveShadow = true;
     const parts = Array.from({ length: n }, (_, i) => {
       const [x, y, z] = face(1, (r() - .5) * 2.7 + Math.PI / 2, 1), early = i % 5 === 0, rock = r() < .42, size = .006 + .023 * r() ** 2.8, push = (early ? .6 : 1) * (1.6 - size * 18), way = r() < .5 ? -1 : 1;
       mesh.setColorAt(i, tone.set(rock ? [0x23272f, 0x343a44, 0x4a505b][Math.floor(r() * 3)] : [0x0f46d8, 0x2a6cff, 0x7fb2ff][Math.floor(r() * 3)]));
       return {
-        at: early ? (strike.hi - y) / (strike.hi - strike.lo) * SWEEP : BURST + .05 * r(), wide: size * (rock ? 1.45 : 1), thin: rock ? .6 + .4 * r() : 1, long: size * (rock ? 2 + 1.2 * r() : 3 + 2.6 * r()), spring: .22 + .22 * r(), live: false, still: false, since: 0, wait: 12 * r(), melt: 34 + 14 * r(),
+        at: early ? (strike.hi - y) / (strike.hi - strike.lo) * SWEEP : BURST + .05 * r(), wide: size * (rock ? 1.45 : 1), thin: rock ? .6 + .4 * r() : 1, long: size * (rock ? 2 + 1.2 * r() : 3 + 2.6 * r()), live: false, gone: false,
         p: new T.Vector3(x, y, z), v: new T.Vector3(way * (.12 + 1.15 * r() ** 1.4) * push, (.2 + 2.2 * r() ** 1.4) * push, (.1 + .5 * r()) * push),
         q: new T.Quaternion().setFromEuler(new T.Euler(r() * TAU, r() * TAU, r() * TAU)), w: new T.Vector3(r() - .5, r() - .5, r() - .5).multiplyScalar(26),
       };
     });
-    [mesh, under].forEach(m => { m.frustumCulled = false; m.visible = true; scene.add(m); }); under.renderOrder = 1;
-    const axis = new T.Vector3(), flat = new T.Vector3(), turn = new T.Quaternion(), none = new T.Quaternion();
-    const lean = c => { axis.set(0, 1, 0).applyQuaternion(c.q); return thick * c.wide + Math.abs(axis.y) * Math.max(0, half * c.long - thick * c.wide); };
+    mesh.frustumCulled = false; scene.add(mesh);
+    const axis = new T.Vector3(), out = new T.Vector3(), turn = new T.Quaternion();
     function step(c, h) {
       const { p, v, w } = c; v.y -= GRAVITY * h; v.multiplyScalar(Math.exp(-.35 * h)); v.z *= Math.exp(-2.5 * h); if (Math.abs(p.x) > .9) v.x *= Math.exp(-5 * h); p.addScaledVector(v, h);
       const speed = w.length(); if (speed > .01) c.q.premultiply(turn.setFromAxisAngle(axis.copy(w).divideScalar(speed), speed * h));
       // The stone itself, close to an egg: whatever lands on it slides off
-      flat.set(p.x / .96, p.y / strike.hi, p.z / strike.deep); const deep = flat.length();
-      if (deep < .98) { p.multiplyScalar(.98 / deep); flat.set(p.x / .92, p.y / strike.hi ** 2, p.z / strike.deep ** 2).normalize(); const into = v.dot(flat); if (into < 0) v.addScaledVector(flat, -into * (1 + c.spring * .6)); }
-      const low = FLOOR + lean(c); if (p.y > low) return;
-      p.y = low; const hard = -v.y; v.y = hard > .45 ? hard * c.spring : 0; const grip = v.y ? .6 : Math.exp(-8 * h); v.x *= grip; v.z *= grip;
-      // On the floor it rolls the way it moves and tips over onto its side
-      const roll = 1 / Math.max(.02, thick * c.wide * 2); flat.set(v.z * roll, w.y * .5, -v.x * roll).clampLength(0, 22); w.lerp(flat, v.y ? .5 : 1 - Math.exp(-14 * h));
-      axis.set(0, 1, 0).applyQuaternion(c.q); flat.set(axis.x, 0, axis.z); if (flat.lengthSq() < 1e-4) flat.set(1, 0, 0);
-      turn.setFromUnitVectors(axis, flat.normalize()); c.q.premultiply(turn.slerp(none, Math.exp(-(v.y ? 2 : 12) * h))).normalize();
-      if (!v.y && Math.hypot(v.x, v.z) < .02 && Math.abs(axis.y) < .02) { c.still = true; c.since = performance.now(); v.set(0, 0, 0); }
+      out.set(p.x / .96, p.y / strike.hi, p.z / strike.deep); const deep = out.length(); if (deep >= .98) return;
+      p.multiplyScalar(.98 / deep); out.set(p.x / .92, p.y / strike.hi ** 2, p.z / strike.deep ** 2).normalize(); const into = v.dot(out); if (into < 0) v.addScaledVector(out, -into * 1.2);
     }
-    let seen = -1, over = false;
-    const update = (dt, t, s, show) => {
+    let over = false;
+    return (dt, t, s, show) => {
       if (over) return;
-      const now = performance.now(), moving = parts.some(c => c.live && !c.still), fresh = t < 9 && parts.some(c => !c.live && t > c.at);
-      mesh.visible = under.visible = show > 0 && (seen < 0 || parts.some(c => c.live) || fresh);
-      for (const m of [mesh, under]) { m.position.set((s.l[0] + s.r[0]) / 2 * hw, (s.l[1] + s.r[1]) / 2 * HH, 0); m.scale.setScalar(s.l[2]); }
-      update.melting = parts.some(c => c.still);
-      if (!moving && !fresh && !update.melting && show === seen) return;
-      seen = show; const n = Math.max(1, Math.ceil(dt * 120)); let left = t < 9;
+      const n = Math.max(1, Math.ceil(dt * 120)), y = (s.l[1] + s.r[1]) / 2 * HH; let left = t < 9;
+      mesh.position.set((s.l[0] + s.r[0]) / 2 * hw, y, 0); mesh.scale.setScalar(s.l[2]);
       parts.forEach((c, i) => {
         if (!c.live && t < 9 && t > c.at) { c.live = true; c.p.applyQuaternion(strike.g.quaternion); c.v.applyQuaternion(strike.g.quaternion); }
-        if (c.live && !c.still) for (let k = 0; k < n; k++) if (!c.still) step(c, dt / n);
-        const size = c.still ? 1 - clamp(((now - c.since) / 1000 - c.wait) / c.melt) ** 1.3 : 1, k = c.live ? show * size : 0; if (c.live && size > 0) left = true;
-        if (c.still) c.p.y = FLOOR + lean(c) * size;
-        const high = c.p.y - FLOOR, soft = k * clamp(1 - high / .7) * 3.8 * c.wide;
-        mesh.setMatrixAt(i, mt.compose(c.p, c.q, ms.set(c.wide * k, c.long * k, c.wide * c.thin * k)));
-        under.setMatrixAt(i, mt.compose(mp.set(c.p.x, FLOOR + .002, c.p.z), none, ms.set(soft, 1, soft)));
+        if (c.live && !c.gone) { for (let k = 0; k < n; k++) step(c, dt / n); c.gone = y + c.p.y * s.l[2] < -HH * 1.15; left ||= !c.gone; }
+        const k = c.live && !c.gone ? show : 0; mesh.setMatrixAt(i, mt.compose(c.p, c.q, ms.set(c.wide * k, c.long * k, c.wide * c.thin * k)));
       });
-      mesh.instanceMatrix.needsUpdate = under.instanceMatrix.needsUpdate = true;
-      if (!left) { over = true; update.melting = false; [mesh, under].forEach(m => { scene.remove(m); m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); m.dispose(); }); }
+      mesh.instanceMatrix.needsUpdate = true;
+      if (!left) { over = true; scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); mesh.dispose(); }
     };
-    return update;
   }
   function endStrike() { blow.t = 9; blow.open = blow.heat = blow.flash = blow.jolt = 0; if (strike && strike.g.parent) { scene.remove(strike.g); strike.g.children.forEach(m => { m.geometry.dispose(); m.material.dispose(); }); } halves.forEach(({ side, lamp }) => lamp.position.set(side * .02, .05, 0)); }
   function hit(dt) {
@@ -703,7 +684,7 @@ async function start() {
     shade.position.x = s.l[0] * hw * 1.05; shade.position.y = s.l[1] * HH - s.l[2] * 1.18; shade.scale.set(s.l[2] * 3, s.l[2] * .42, 1); shade.material.opacity = (1 - dark) * whole * smooth(build);
     scene.environmentIntensity = mix(1.0, .62, dark); key.intensity = mix(3.4, 2.6, dark); rim.intensity = mix(.6, 5, dark);
     R.render(scene, cam);
-    if (idle && pace < .01 && Math.abs((project.id ? 1 : 0) - reveal) < .001 && !trip.on && Math.abs(scrollY - sy) < .5) { running = false; if (shards?.melting) setTimeout(run, 100); return; } // asleep, ten frames a second are plenty for the melting
+    if (idle && pace < .01 && Math.abs((project.id ? 1 : 0) - reveal) < .001 && !trip.on && Math.abs(scrollY - sy) < .5) { running = false; return; }
     requestAnimationFrame(frame);
   }
   layout(); addEventListener('resize', layout); document.fonts?.ready.then(layout); new ResizeObserver(layout).observe($('main'));
