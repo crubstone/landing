@@ -75,14 +75,32 @@ svg {
   fill: var(--blue);
 }
 
+/* The stone stays in place until the last section, then leaves with it. The browser itself moves it there: drawn anew
+   after every bit of scrolling, it would always be a frame behind the page. main.js sets the height of the track. */
+.track {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
 #stone {
-  position: fixed;
-  inset: 0;
+  position: sticky;
+  top: 0;
+  left: 0;
+  display: block;
   width: 100%;
   height: 100lvh;
   pointer-events: none;
   opacity: 0;
   transition: opacity .8s;
+}
+
+/* Over the open menu and on long jumps the stone belongs to the screen, not to the page */
+#stone.free {
+  position: fixed;
 }
 
 #stone.ready {
