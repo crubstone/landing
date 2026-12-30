@@ -39,6 +39,20 @@ export function face(t, a, side) {
   return [crack(y, z) + side * deep, y, z];
 }
 
+// The hollow from outside: how far it reaches in a given direction
+export const hub = (x, y, z) => 1 / Math.hypot(x / .46, y / .68, z / .68);
+
+// The pieces of rock a half grows from: spots on it, each piece being whatever lies nearest to its spot
+export const PIECES = { wide: 260, tall: 150 };
+export function pieces(side, count) {
+  const r = rng(side + 40), out = [];
+  for (let i = 0; i < count; i++) {
+    const y = 1 - 2 * (i + .5) / count, a = i * 2.39996, q = Math.sqrt(1 - y * y), j = () => (r() - .5) * 2.2 / Math.sqrt(count);
+    const s = unit(q * Math.cos(a) + j(), y + j(), q * Math.sin(a) + j()); if (s[0] * side >= .05) out.push({ s, late: r() });
+  }
+  return out;
+}
+
 const minus = (a, b) => a.map((v, i) => v - b[i]), cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 export const CRYSTALS = { wide: 640, tall: 420 };
 // Crystals lining the hollow: root p, direction n, length l, width w, turn about its own axis, place a around the rim
@@ -62,13 +76,6 @@ const close = sites.map(c => sites.map((s, j) => [dot(c, s), j]).sort((a, b) => 
 // Some neighbours are one piece of rock, or the stone would look like a honeycomb
 const mate = sites.map((_, i) => i); for (let i = 0; i < CELLS; i++) { const j = close[i][Math.floor(lone() * 4)]; if (lone() < .55 && mate[i] === i && mate[j] === j) { mate[i] = j; mate[j] = i; } }
 const bend = (x, y, z) => [[3.1, 0], [1.7, 7], [5.3, 13]].map(([o, k]) => noise(x * 3 + o, y * 3 + k, z * 3) * .09 + noise(x * 9 + k, y * 9 + o, z * 9) * .030);
-// How far a direction is from the nearest crack
-export function toCrack(x, y, z) {
-  const b = bend(x, y, z), q = unit(x + b[0], y + b[1], z + b[2]); let i = 0, top = -2;
-  for (let k = 0; k < CELLS; k++) { const d = dot(q, sites[k]); if (d > top) { top = d; i = k; } }
-  const from = m => { const here = dot(q, sites[m]); let low = 9; for (const j of close[m]) if (j !== mate[m]) low = Math.min(low, (here - dot(q, sites[j])) / Math.hypot(...minus(sites[m], sites[j]))); return low; };
-  return Math.max(from(i), mate[i] === i ? -1 : from(mate[i]));
-}
 function cells() {
   const nodes = new Map(), edges = [];
   sites.forEach((c, i) => {
