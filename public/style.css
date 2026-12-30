@@ -89,46 +89,23 @@ svg {
   opacity: 1;
 }
 
-/* Here the stone grows by itself, see SPROUT in main.js. */
+/* Here the stone takes over from its drawing, line for line, see pencil in main.js. */
 #stone.build {
   transition: none;
 }
 
-/* A light in the stone's place, for slow connections only: it waits 2 seconds before it shows.
-   --r is the stone's radius on screen. These are the hero pose from main.js, which then sets exact values. */
-.glow {
-  --r: min(37.95lvh, 25.3vw);
-  --x: 71.5vw;
-  --y: 50lvh;
+/* The stone's edges, drawn before the stone itself is ready */
+#sketch {
   position: absolute;
-  left: var(--x);
-  top: var(--y);
-  width: calc(var(--r) * 2.3);
-  aspect-ratio: .88;
-  transform: translate(-50%, -50%) rotate(-6deg);
+  left: 0;
+  top: 0;
   pointer-events: none;
-  animation: show 1.4s 2s both;
+  transition: opacity .2s;
 }
 
-.glow i {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(70, 132, 255, .5), rgba(96, 152, 255, .2) 55%, transparent);
-}
-
-.glow i:nth-child(2) {
-  inset: 14% 20%;
-  background: radial-gradient(closest-side, rgba(120, 180, 255, .95), rgba(40, 108, 245, .95) 30%, rgba(16, 62, 196, .85) 52%, rgba(14, 46, 150, .4) 74%, transparent);
-}
-
-.glow i:nth-child(3) {
-  inset: 21% 42%;
-  background: radial-gradient(closest-side, #fff, rgba(190, 220, 255, .85) 35%, rgba(120, 178, 255, .3) 70%, transparent);
-}
-
-html:not(.js) .glow {
-  display: none;
+#sketch.gone,
+.menu #sketch {
+  opacity: 0;
 }
 
 @keyframes show {
@@ -684,29 +661,6 @@ address span {
     animation: show 1s .7s both;
   }
 
-  .glow i {
-    animation: breathe 3.4s ease-in-out infinite alternate;
-  }
-
-  .glow i:nth-child(2) {
-    animation-duration: 4.2s;
-  }
-
-  .glow i:nth-child(3) {
-    animation-duration: 2.6s;
-  }
-
-  @keyframes breathe {
-    from {
-      transform: scale(.9);
-      opacity: .75;
-    }
-
-    to {
-      transform: scale(1.06);
-    }
-  }
-
   @keyframes rise {
     from {
       transform: translateY(112%);
@@ -738,14 +692,6 @@ address span {
 }
 
 @media (max-aspect-ratio: 95/100) {
-  .glow {
-    /* Room between the header and the heading */
-    --floor: calc(97.2svh - 24.8vw - 97px - clamp(28px, 5vh, 60px));
-    --r: min(26.5lvh, 50.2vw, (var(--floor) - 74px) / 2.14);
-    --x: 50vw;
-    --y: min(32lvh, var(--floor) - var(--r) * 1.14);
-  }
-
   .hero>[data-fade] {
     width: 100%;
     justify-content: flex-end;
