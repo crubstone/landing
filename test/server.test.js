@@ -5,7 +5,7 @@ import { readConfig } from '../src/config.js';
 import { createNotifier } from '../src/notify.js';
 import { createApp } from '../src/app.js';
 
-const env = { CONTACT_EMAIL: 'a"b@x.io', CONTACT_PHONES: '+380 11 222 33 44', RESEND_API_KEY: 'KEY', MAIL_FROM: 'site@x.io', MAIL_TO: 'one@x.io, two@x.io', TELEGRAM_BOT_TOKEN: 'SECRET', TELEGRAM_CHAT_IDS: '1,2' };
+const env = { CONTACT_EMAIL: 'a"b@x.io', RESEND_API_KEY: 'KEY', MAIL_FROM: 'site@x.io', MAIL_TO: 'one@x.io, two@x.io', TELEGRAM_BOT_TOKEN: 'SECRET', TELEGRAM_CHAT_IDS: '1,2' };
 const good = { name: 'Ann\r\nBcc: z@z.io', email: 'ann@mail.io', about: 'Hi' };
 
 async function run(over, deps, fn) {
@@ -63,7 +63,7 @@ test('проверка полей, ловушка для ботов и огра�
 test('страница получает контакты из настроек, секреты не раздаются', async () => {
   await run({}, deps(), async ({ base }) => {
     const html = await (await fetch(base)).text();
-    assert.ok(html.includes('tel:+380112223344')); assert.ok(html.includes('a&#34;b@x.io')); assert.ok(!html.includes('{{'));
+    assert.ok(!html.includes('tel:')); assert.ok(html.includes('a&#34;b@x.io')); assert.ok(!html.includes('{{'));
     for (const p of ['/.env', '/server.js', '/..%2f.env']) assert.ok((await fetch(base + p)).status >= 400, p);
     assert.equal((await fetch(`${base}/en/`, { redirect: 'manual' })).status, 301);
   });

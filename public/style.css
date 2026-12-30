@@ -89,6 +89,76 @@ svg {
   opacity: 1;
 }
 
+/* The stone fills its outline from the ground up. */
+#stone.build {
+  transition: none;
+  -webkit-mask: linear-gradient(to top, #000 42%, transparent 58%) 0 100% / 100% 240% no-repeat;
+  mask: linear-gradient(to top, #000 42%, transparent 58%) 0 100% / 100% 240% no-repeat;
+  animation: build 1.5s cubic-bezier(.3, .2, .35, 1) both;
+}
+
+@keyframes build {
+  from {
+    -webkit-mask-position: 0 var(--foot, 0%);
+    mask-position: 0 var(--foot, 0%);
+  }
+}
+
+/* --r is the stone's radius on screen. These are the hero pose from main.js, which then sets exact values. */
+.outline {
+  --r: min(37.95lvh, 25.3vw);
+  --x: 71.5vw;
+  --y: 50lvh;
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: calc(var(--r) * 2.727);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.outline svg {
+  width: 100%;
+  overflow: visible;
+}
+
+.outline .outline-tall {
+  display: none;
+}
+
+.outline path {
+  fill: none;
+  stroke: #8e98a8;
+  stroke-width: .36;
+  stroke-linejoin: round;
+}
+
+.outline .far {
+  opacity: .4;
+}
+
+.outline .in {
+  stroke: #6f9be8;
+  stroke-width: .28;
+  opacity: .5;
+}
+
+.outline .dot {
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.outline .seam {
+  stroke: #6f9be8;
+  stroke-width: .6;
+}
+
+.outline.done {
+  opacity: 0;
+  transition: opacity .8s .5s;
+}
+
 header,
 main {
   position: relative;
@@ -132,6 +202,11 @@ header nav {
 header nav a {
   background: linear-gradient(currentColor, currentColor) 0 calc(100% - 9px) / 0 2px no-repeat;
   transition: background-size .45s cubic-bezier(.16, 1, .3, 1);
+}
+
+.burger,
+.reach {
+  display: none;
 }
 
 header nav a:hover,
@@ -182,7 +257,8 @@ h2 {
   display: flex;
 }
 
-.hero>div {
+.hero>[data-fade] {
+  position: relative;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -231,6 +307,15 @@ h2 {
 
 .services .stage>div {
   width: 46%;
+}
+
+.services h2 {
+  font-size: clamp(28px, 4.5vw, 84px);
+}
+
+.services h2 span {
+  display: block;
+  white-space: nowrap;
 }
 
 .services .lead,
@@ -288,12 +373,8 @@ h2 {
   margin-top: clamp(24px, 5vh, 52px);
 }
 
-.list li {
+.list li + li {
   border-top: 1px solid #ffffff2e;
-}
-
-.list li:last-child {
-  border-bottom: 1px solid #ffffff2e;
 }
 
 .list button {
@@ -323,7 +404,7 @@ h2 {
 }
 
 .title {
-  grid-area: 2 / 2;
+  grid-area: 2 / 2 / 3 / -1;
   font-size: clamp(28px, 3vw, 50px);
   font-weight: 600;
   letter-spacing: -.035em;
@@ -333,13 +414,14 @@ h2 {
 
 .kind {
   grid-area: 3 / 2;
+  align-self: baseline;
   margin-top: 6px;
   color: var(--soft);
 }
 
 .more {
-  grid-area: 2 / 3 / 4;
-  align-self: center;
+  grid-area: 3 / 3;
+  align-self: baseline;
   font-weight: 600;
   text-decoration: underline;
   text-decoration-thickness: 2px;
@@ -624,6 +706,42 @@ address span {
     animation: show 1s .7s both;
   }
 
+  .outline {
+    --draw: 2.6s;
+  }
+
+  .outline path {
+    stroke-dasharray: 1 2;
+    animation: trace calc(var(--t) * var(--draw)) calc(var(--s) * var(--draw)) linear both;
+  }
+
+  .outline .dot {
+    stroke-dasharray: none;
+    animation: show .3s calc(var(--s) * var(--draw)) both;
+  }
+
+  /* Drawn, then breathing until the stone is ready */
+  .outline .seam {
+    animation: trace calc(var(--t) * var(--draw)) calc(var(--s) * var(--draw)) ease-in-out both, breathe 1.6s var(--draw) ease-in-out infinite alternate;
+  }
+
+  @keyframes trace {
+    from {
+      stroke-dashoffset: 1;
+      visibility: hidden;
+    }
+
+    1% {
+      visibility: visible;
+    }
+  }
+
+  @keyframes breathe {
+    to {
+      opacity: .25;
+    }
+  }
+
   @keyframes rise {
     from {
       transform: translateY(112%);
@@ -653,13 +771,46 @@ address span {
   .case.open,
   .case .about,
   .case.open .about,
-  .services li {
+  .services li,
+  main {
     transition: none;
   }
 }
 
 @media (max-aspect-ratio: 95/100) {
-  .hero>div {
+  .outline {
+    /* Room between the header and the heading */
+    --floor: calc(97.2svh - 24.8vw - 97px - clamp(28px, 5vh, 60px));
+    --r: min(26.5lvh, 50.2vw, (var(--floor) - 74px) / 2.14);
+    --x: 50vw;
+    --y: min(32lvh, var(--floor) - var(--r) * 1.14);
+  }
+
+  .outline .outline-wide {
+    display: none;
+  }
+
+  .outline .outline-tall {
+    display: block;
+  }
+
+  .outline path {
+    stroke-width: .65;
+  }
+
+  .outline .in {
+    stroke-width: .5;
+  }
+
+  .outline .dot {
+    stroke-width: 2.4;
+  }
+
+  .outline .seam {
+    stroke-width: 1.05;
+  }
+
+  .hero>[data-fade] {
     width: 100%;
     justify-content: flex-end;
     gap: 20px;
@@ -688,6 +839,10 @@ address span {
     width: 100%;
   }
 
+  .services h2 {
+    font-size: min(clamp(36px, 4.9vw, 84px), (100vw - 2 * var(--pad)) / 9.4);
+  }
+
   .services .lead,
   .work .lead {
     margin-top: 14px;
@@ -696,7 +851,9 @@ address span {
   .services ul {
     margin-top: 3.4svh;
     gap: 1.3svh 20px;
-    font-size: clamp(20px, 5.6vw, 40px);
+    font-size: clamp(16px, 4.6vw, 32px);
+    font-weight: 500;
+    letter-spacing: -.015em;
   }
 
   .work .stage {
@@ -709,22 +866,38 @@ address span {
   }
 
   .list button {
-    grid-template-columns: 38% 1fr;
-    padding: 18px 0;
+    grid-template-columns: 1fr auto;
+    grid-template-rows: auto;
+    padding: 0;
+  }
+
+  .list ul {
+    margin-top: 20px;
+  }
+
+  .list li + li {
+    margin-top: 24px;
+    padding-top: 24px;
   }
 
   .list img {
-    aspect-ratio: 4 / 3;
+    grid-area: 1 / 1 / 2 / -1;
+    aspect-ratio: 2 / 1;
+    margin-bottom: 14px;
+  }
+
+  .title {
+    grid-area: 2 / 1 / 3 / -1;
   }
 
   .kind {
+    grid-area: 3 / 1;
+    margin-top: 2px;
     font-size: 16px;
   }
 
   .more {
-    grid-area: 4 / 2;
-    align-self: start;
-    margin-top: 8px;
+    grid-area: 3 / 2;
     font-size: 16px;
   }
 
@@ -769,22 +942,158 @@ address span {
 
   .foot {
     flex-direction: column-reverse;
-    align-items: flex-start;
+    gap: 10px;
+    text-align: center;
+  }
+
+  address {
+    justify-content: center;
+  }
+
+  address .mail {
+    flex-basis: 100%;
+    color: var(--ink);
+    font-size: 20px;
   }
 }
 
 @media (max-aspect-ratio: 95/100) and (max-height: 720px) {
+  .shot img {
+    aspect-ratio: 2 / 1;
+  }
+
   .contact>div {
     padding-bottom: 2svh;
   }
 }
 
-@media (max-width: 400px) {
-  header {
-    font-size: 15.5px;
+main {
+  transition: opacity .35s .25s;
+}
+
+/* Phone menu: the stone splits (main.js) and the links stand in the gap between its halves. */
+@media (max-width: 700px) {
+  .js header .name,
+  .js .burger {
+    position: relative;
+    z-index: 1;
   }
 
-  header nav {
-    gap: 14px;
+  .js .burger {
+    display: block;
+    width: 48px;
+    height: 48px;
+    margin-right: -10px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .burger i {
+    position: absolute;
+    left: 10px;
+    top: 23px;
+    width: 28px;
+    height: 2.5px;
+    background: currentColor;
+    transform: translateY(-4.5px);
+    transition: transform .5s cubic-bezier(.16, 1, .3, 1);
+  }
+
+  .burger i + i {
+    transform: translateY(4.5px);
+  }
+
+  .menu .burger i {
+    transform: rotate(45deg);
+  }
+
+  .menu .burger i + i {
+    transform: rotate(-45deg);
+  }
+
+  .js header nav {
+    position: fixed;
+    inset: 0 0 auto;
+    height: 100svh;
+    padding: 24px var(--pad) 0;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0;
+    visibility: hidden;
+    transition: visibility 0s .12s;
+  }
+
+  .js.js .menu header nav {
+    visibility: visible;
+    transition: none;
+  }
+
+  .js header nav > * {
+    opacity: 0;
+    transform: translateY(26px);
+    transition: opacity .12s, transform 0s .12s, color .3s;
+  }
+
+  .js header nav > a {
+    padding: 5px 0;
+    background: none;
+    font-size: clamp(44px, 14vw, 72px);
+    font-weight: 600;
+    letter-spacing: -.042em;
+    line-height: 1.08;
+  }
+
+  .js .menu header nav > * {
+    opacity: 1;
+    transform: none;
+    transition: opacity .5s .28s, transform .8s .28s cubic-bezier(.16, 1, .3, 1), color .3s;
+  }
+
+  .js .menu header nav > :nth-child(2) {
+    transition-delay: .34s, .34s, 0s;
+  }
+
+  .js .menu header nav > :nth-child(3) {
+    transition-delay: .4s, .4s, 0s;
+  }
+
+  .js .menu header nav > :nth-child(4) {
+    transition-delay: .48s, .48s, 0s;
+  }
+
+  header nav > a[aria-current],
+  header nav > a:active {
+    color: var(--blue);
+  }
+
+  .js .reach {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 24px;
+    margin-top: 12px;
+    color: var(--soft);
+  }
+
+  .js .reach a {
+    padding: 10px 0;
+    background: none;
+  }
+
+  .js .menu main {
+    opacity: 0;
+    transition: opacity .1s;
+  }
+}
+
+@media (max-width: 700px) and (prefers-reduced-motion: reduce) {
+  .burger i,
+  .js header nav,
+  .js header nav > *,
+  .js .menu header nav > :nth-child(n) {
+    transition: none;
   }
 }

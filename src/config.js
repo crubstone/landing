@@ -10,7 +10,7 @@ export function readConfig(env = process.env) {
     port: Number(text('PORT')) || 4173,
     trustProxy: Number(text('TRUST_PROXY')) || (env.VERCEL ? 1 : 0),
     contact: {
-      email: text('CONTACT_EMAIL'), phones: list(env.CONTACT_PHONES),
+      email: text('CONTACT_EMAIL'),
       telegram: text('CONTACT_TELEGRAM').replace(/^@/, ''), github: text('CONTACT_GITHUB'), founders: list(env.FOUNDERS),
     },
     mail: { key: text('RESEND_API_KEY'), from: text('MAIL_FROM'), to: list(env.MAIL_TO) },
