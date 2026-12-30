@@ -1,14 +1,13 @@
 const escape = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 export function renderPage(template, { contact }) {
-  const phone = contact.phones[0] ?? '';
   const schema = {
     '@context': 'https://schema.org',
     '@graph': [{
       '@type': 'ProfessionalService', '@id': 'https://www.crubstone.com/#org', name: 'Crubstone', url: 'https://www.crubstone.com/',
       logo: 'https://www.crubstone.com/img/icon-512.png', image: 'https://www.crubstone.com/img/og.jpg',
       description: 'Crubstone is a small team that turns any idea into a working product: a website, a bot, an app or something new.',
-      email: contact.email || undefined, telephone: contact.phones.length ? contact.phones : undefined, areaServed: 'UA',
+      email: contact.email || undefined, areaServed: 'UA',
       founder: contact.founders.length ? contact.founders.map(name => ({ '@type': 'Person', name })) : undefined,
       sameAs: contact.github ? [contact.github] : undefined,
     }, {
@@ -17,7 +16,7 @@ export function renderPage(template, { contact }) {
     }],
   };
   const values = {
-    EMAIL: contact.email, PHONE: phone, PHONE_LINK: phone.replace(/[^+\d]/g, ''), TELEGRAM: contact.telegram, GITHUB: contact.github,
+    EMAIL: contact.email, TELEGRAM: contact.telegram, GITHUB: contact.github,
   };
   return template
     .replace(/\{\{#(\w+)\}\}([\s\S]*?)\{\{\/\1\}\}/g, (_, k, inner) => values[k] ? inner : '')
