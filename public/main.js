@@ -1,6 +1,6 @@
-import { SEG, TAU, clamp, crack, face, hollow, mix, noise, radius, rng, smooth } from './shape.js';
+import { CRYSTALS, PIECES, SEG, TAU, clamp, crack, crystals, face, hollow, hub, mix, noise, pieces, radius, rng, smooth } from './shape.js';
 
-let T; // three.js, loaded in start(): the page must work and the outline must stand in place before it arrives
+let T; // three.js, loaded in start(): the page must work before it arrives
 
 const root = document.documentElement, body = document.body;
 const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -267,7 +267,7 @@ async function shell(n) {
   };
   for (let f = 0; f < 6; f++) for (let i = 0; i < n; i++) { if (i % 18 === 0) await breath(); for (let j = 0; j < n; j++) { const a = at(f, i, j), b = at(f, i + 1, j), c = at(f, i + 1, j + 1), d = at(f, i, j + 1); idx.push(a, b, c, a, c, d); } }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setIndex(idx); g.computeVertexNormals();
-  const N = g.attributes.normal.array, V = idx.length, out = { '1': [[], []], '-1': [[], []] };
+  const N = g.attributes.normal.array, V = idx.length, out = { '1': [[], [], []], '-1': [[], [], []] };
   const vert = i => ({ p: pos.slice(i * 3, i * 3 + 3), n: [N[i * 3], N[i * 3 + 1], N[i * 3 + 2]] });
   for (let t = 0; t < V; t += 3) {
     if (t % 24000 === 0) await breath();
@@ -277,22 +277,63 @@ async function shell(n) {
       tri.forEach((a, i) => {
         const b = tri[(i + 1) % 3];
         if (a.d * s >= 0) poly.push(a);
-        if (a.d * b.d < 0) { const k = a.d / (a.d - b.d); poly.push({ p: a.p.map((v, c) => mix(v, b.p[c], k)), n: a.n.map((v, c) => mix(v, b.n[c], k)) }); }
+        if (a.d * b.d < 0) { const k = a.d / (a.d - b.d); poly.push({ d: 0, p: a.p.map((v, c) => mix(v, b.p[c], k)), n: a.n.map((v, c) => mix(v, b.n[c], k)) }); }
       });
-      for (let i = 1; i < poly.length - 1; i++) for (const v of [poly[0], poly[i], poly[i + 1]]) { out[s][0].push(...v.p); out[s][1].push(...v.n); }
+      for (let i = 1; i < poly.length - 1; i++) for (const v of [poly[0], poly[i], poly[i + 1]]) { out[s][0].push(...v.p); out[s][1].push(...v.n); out[s][2].push(v.d); }
     }
   }
-  return s => { const h = new T.BufferGeometry(); h.setAttribute('position', new T.BufferAttribute(new Float32Array(out[s][0]), 3)); h.setAttribute('normal', new T.BufferAttribute(new Float32Array(out[s][1]), 3)); return h; };
+  const whole = s => { const h = new T.BufferGeometry(); h.setAttribute('position', new T.BufferAttribute(new Float32Array(out[s][0]), 3)); h.setAttribute('normal', new T.BufferAttribute(new Float32Array(out[s][1]), 3)); return h; };
+  return { whole, chunks: (s, count) => chunks(...out[s], s, count) };
+}
+
+// The same shell broken into solid pieces of rock: each has its part of the surface, side walls and a pointed root.
+// SPROUT pushes them out of the hollow; fully grown they add up to exactly the whole shell.
+async function chunks(P, N, D, side, count) {
+  const pos = [], nor = [], cell = [], cells = pieces(side, count).map(({ s, late }) => {
+    const h = hub(...s); return { s, at: [...s.map(c => c * h * .9), .10 + .40 * Math.abs(s[0]) + .12 * late], end: s.map(c => c * mix(h, radius(...s), .4)) };
+  });
+  const dot = (p, s) => p[0] * s[0] + p[1] * s[1] + p[2] * s[2];
+  const put = (c, n, ...vs) => vs.forEach(v => { pos.push(...(v.p ?? v)); nor.push(...(n ?? v.n)); cell.push(...c.at); });
+  const flat = (c, a, b, d) => {
+    const u = b.map((v, i) => v - a[i]), w = d.map((v, i) => v - a[i]), n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n);
+    if (l > 1e-12) put(c, n.map(v => v / l), a, b, d);
+  };
+  const root = (p, c) => {
+    const l = Math.hypot(...p), k = mix(hub(...p.map(v => v / l)), l, .5) / l, q = p.map((v, i) => mix(v * k, c.end[i], .12)), x = crack(q[1], q[2]) + side * .015;
+    if ((q[0] - x) * side < 0) q[0] = x; return q;
+  };
+  // Borders between cells are planes through the centre. An edge marked e gets a wall under it.
+  const clip = (poly, c, o) => {
+    const m = c.s.map((v, i) => v - o.s[i]), res = [];
+    poly.forEach((a, i) => {
+      const b = poly[(i + 1) % poly.length], da = dot(a.p, m), db = dot(b.p, m); if (da >= 0) res.push(a);
+      if (da >= 0 !== db >= 0) { const k = da / (da - db); res.push({ p: a.p.map((v, j) => mix(v, b.p[j], k)), n: a.n.map((v, j) => mix(v, b.n[j], k)), e: da >= 0 || a.e }); }
+    });
+    return res;
+  };
+  for (let t = 0; t < D.length; t += 3) {
+    if (t % 18000 === 0) await breath();
+    const tri = [t, t + 1, t + 2].map(i => ({ p: P.slice(i * 3, i * 3 + 3), n: N.slice(i * 3, i * 3 + 3), d: D[i] }));
+    tri.forEach((a, i) => { a.e = a.d === 0 && tri[(i + 1) % 3].d === 0; });
+    const own = [...new Set(tri.map(v => { let top = -9, k = 0; for (let i = 0; i < cells.length; i++) { const d = dot(v.p, cells[i].s); if (d > top) { top = d; k = i; } } return k; }))];
+    for (const k of own) {
+      const c = cells[k]; let poly = tri; for (const o of own) if (o !== k) poly = clip(poly, c, cells[o]);
+      for (let i = 1; i < poly.length - 1; i++) put(c, null, poly[0], poly[i], poly[i + 1]);
+      poly.forEach((a, i) => { if (!a.e) return; const b = poly[(i + 1) % poly.length], A = root(a.p, c), B = root(b.p, c); flat(c, a.p, A, B); flat(c, a.p, B, b.p); flat(c, A, c.end, B); });
+    }
+  }
+  const g = new T.BufferGeometry(); for (const [name, list, n] of [['position', pos, 3], ['normal', nor, 3], ['aCell', cell, 4]]) g.setAttribute(name, new T.BufferAttribute(new Float32Array(list), n));
+  return g;
 }
 
 function cut(side, rings) {
-  const pos = [], u = [], idx = [];
+  const pos = [], u = [], rim = [], idx = [];
   for (let i = 0; i <= rings; i++) for (let j = 0; j < SEG; j++) {
     const a = j / SEG * TAU, t = i / rings, h = hollow(a);
-    pos.push(...face(t, a, side)); u.push((t - h) / (1 - h));
+    pos.push(...face(t, a, side)); rim.push(...face(h, a, side), noise(Math.cos(a) * 3, Math.sin(a) * 3, side * 5) * .5 + .5); u.push((t - h) / (1 - h));
     if (i < rings) { const A = i * SEG + j, B = i * SEG + (j + 1) % SEG, C = A + SEG, D = B + SEG; side > 0 ? idx.push(A, C, B, B, C, D) : idx.push(A, B, C, B, D, C); }
   }
-  const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('aU', new T.BufferAttribute(new Float32Array(u), 1)); g.setIndex(idx); g.computeVertexNormals();
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('aU', new T.BufferAttribute(new Float32Array(u), 1)); g.setAttribute('aRim', new T.BufferAttribute(new Float32Array(rim), 4)); g.setIndex(idx); g.computeVertexNormals();
   if (g.attributes.normal.getX(rings * SEG - 5) * side > 0) { const q = g.index.array; for (let i = 0; i < q.length; i += 3) { const x = q[i]; q[i] = q[i + 1]; q[i + 1] = x; } g.computeVertexNormals(); }
   return g;
 }
@@ -302,9 +343,14 @@ function crystalGeo() {
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('aTip', new T.BufferAttribute(new Float32Array(tip), 1)); g.computeVertexNormals(); return g;
 }
 
+// The maps of the stone's surface, on their way from the very start
+const maps = Promise.all(['height', 'tone'].map(async name => {
+  const im = new Image(); im.src = new URL(`img/stone-${name}.webp`, import.meta.url); await im.decode();
+  const c = document.createElement('canvas'); c.width = c.height = 1024; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0); return x.getImageData(0, 0, 1024, 1024).data;
+}));
+maps.catch(() => {});
 async function surface() {
-  const read = async src => { const im = new Image(); im.src = src; await im.decode(); const c = document.createElement('canvas'); c.width = c.height = 1024; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0); return x.getImageData(0, 0, 1024, 1024).data; };
-  const base = new URL('img/', import.meta.url), [h, t] = await Promise.all([read(base + 'stone-height.jpg'), read(base + 'stone-tone.jpg')]);
+  const [h, t] = await maps;
   const n = 1024, o = new Uint8Array(n * n * 4), H = (x, y) => h[((y & 1023) * n + (x & 1023)) * 4];
   for (let y = 0; y < n; y++) { if (y % 128 === 0) await breath(); for (let x = 0; x < n; x++) {
     const i = (y * n + x) * 4, a = (H(x - 1, y) - H(x + 1, y)) * .055, b = (H(x, y - 1) - H(x, y + 1)) * .055, l = Math.hypot(a, b, 1);
@@ -329,7 +375,7 @@ function patch(mat, uni, { vert = '', vmain = '', frag = '', color = '', rough =
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + frag).replace('#include <map_fragment>', color)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + rough).replace('#include <normal_fragment_maps>', normal).replace('#include <emissivemap_fragment>', emit);
   };
-  mat.customProgramCacheKey = () => color + emit;
+  mat.customProgramCacheKey = () => vert + vmain + color + emit;
   return mat;
 }
 const V3 = 'varying vec3 vOP, vON;', V3M = 'vOP=position; vON=normal;';
@@ -386,22 +432,28 @@ function fitPose(pose, el, kind) {
   out.l = put(pose.l, l); out.r = put(pose.r, r); return [out, box];
 }
 
-// The drawing that stands in for the stone while it loads. style.css puts it roughly in place, here it is exact.
-const outline = $('.outline');
-function placeOutline() {
-  if (!outline.isConnected) return;
+// A light in the stone's place. style.css shows it only when the stone is slow to come, here it gets its exact spot.
+const glow = $('.glow');
+function placeGlow() {
+  if (!glow.isConnected) return;
   measure(); const [x, y, s] = fitPose(poseOf('hero'), scenes[0], 'hero')[0].l;
-  outline.style.cssText = `--x:${(x + 1) * W / 2}px;--y:${(1 - y) * H / 2}px;--r:${s * H / 4 * REACH}px`;
+  glow.style.cssText = `--x:${(x + 1) * W / 2}px;--y:${(1 - y) * H / 2}px;--r:${s * H / 4 * REACH}px`;
 }
-placeOutline(); document.fonts?.ready.then(placeOutline); addEventListener('resize', placeOutline);
+placeGlow(); document.fonts?.ready.then(placeGlow); addEventListener('resize', placeGlow);
 
-// Building the scene is split into short steps, or the outline would freeze halfway through its drawing.
-const breath = () => new Promise(r => setTimeout(r));
+// Building the scene is split into short steps, or the page would freeze while it is being read.
+// A message comes back at once, while the browser holds repeated timers for 4 ms each.
+const turn = new MessageChannel(), queue = []; turn.port1.onmessage = () => queue.shift()();
+const breath = () => new Promise(r => { queue.push(r); turn.port2.postMessage(0); });
 
-// The stone growing over its outline: grains of rock, in their final dark colour, spread all over it in the order of the
-// height map and take on relief. Only for the first seconds: discard is costly, so these are spare materials.
-const SPROUT = `float seed=clamp((rockAt(1.3,1.).h*.5+rockAt(3.7,1.).h*.5-.36)/.36,0.,1.), ripe=(uBuild-.08)/.92-seed*.26; if(ripe<=0.) discard;
- diffuseColor.a=smoothstep(0.,.7,ripe); rockN=normalize(mix(normalize(vON),rockN,smoothstep(0.,.4,ripe)));`;
+// The stone growing, as solid geometry all the way. Pieces of rock push out of the hollow, long first
+// and then wide, in a wave from the crack to the far ends; the agate spreads from the edge of the hollow to the crust.
+const SPROUT = {
+  rock: ['uniform float uBuild; attribute vec4 aCell;', `{ float g=clamp((uBuild-aCell.w)/.38,0.,1.), far=1.-pow(1.-g,3.), wide=g*g*(3.-2.*g), turn=(1.-wide)*(fract(aCell.w*97.)-.5)*1.6;
+ vec3 axis=normalize(aCell.xyz), v=transformed-aCell.xyz, along=axis*dot(v,axis), across=v-along; transformed=aCell.xyz+along*far+(across*cos(turn)+cross(axis,across)*sin(turn))*wide; }`],
+  agate: ['uniform float uBuild; attribute vec4 aRim;', 'transformed=mix(aRim.xyz,transformed,aU<0.?smoothstep(.32,.62,uBuild):smoothstep(.26+aRim.w*.12,.66+aRim.w*.26,uBuild));'],
+  crystal: ['uniform float uBuild; attribute float aHue;', 'transformed*=smoothstep(aHue*.2,.4+aHue*.2,uBuild);'],
+};
 
 async function start() {
   T = await import('./vendor/three.min.js');
@@ -419,12 +471,13 @@ async function start() {
   Object.assign(key.shadow.camera, { left: -3.6, right: 3.6, top: 3, bottom: -3, near: 1, far: 14 }); key.shadow.bias = -.0006; key.shadow.normalBias = .02; scene.add(key);
   const rim = new T.DirectionalLight(0x5b9bff, 1); rim.position.set(5, 1.5, -4); scene.add(rim);
 
-  const uni = { uTex: { value: await surface() }, uGlow: { value: 0 }, uFocus: { value: 0 }, uPick: { value: 0 }, uBuild: { value: 1 } };
-  const rock = grow => patch(new T.MeshStandardMaterial({ roughness: .82, metalness: 0 }), uni, { vert: V3, vmain: V3M, frag: TRI + 'uniform float uBuild;', color: ROCK + (grow ? SPROUT : '') + 'diffuseColor.rgb=rockC;', rough: 'roughnessFactor=mix(.92,.46,smoothstep(.55,.9,B.tone));', normal: 'normal=normalize(normalMatrix*rockN);' });
+  const skin = surface(); skin.catch(() => {});
+  const uni = { uTex: { value: null }, uGlow: { value: 0 }, uFocus: { value: 0 }, uPick: { value: 0 }, uBuild: { value: 1 }, uCut: { value: -1 }, uBurn: { value: 0 } };
+  const rock = grow => patch(new T.MeshStandardMaterial({ roughness: .82, metalness: 0 }), uni, { vert: V3 + (grow ? SPROUT.rock[0] : ''), vmain: V3M + (grow ? SPROUT.rock[1] : ''), frag: TRI, color: ROCK + 'diffuseColor.rgb=rockC;', rough: 'roughnessFactor=mix(.92,.46,smoothstep(.55,.9,B.tone));', normal: 'normal=normalize(normalMatrix*rockN);' });
   const agate = grow => patch(new T.MeshPhysicalMaterial({ roughness: .3, metalness: 0, clearcoat: .55, clearcoatRoughness: .12 }), uni, {
-    vert: V3 + 'attribute float aU; varying float vU;', vmain: V3M + 'vU=aU;',
-    frag: TRI + 'varying float vU; uniform float uGlow, uBuild; float h1(float x){return fract(sin(x*91.7)*4375.5);}',
-    color: ROCK + (grow ? SPROUT : '') + `float crust=smoothstep(.80,.86,vU+(A.h-.5)*.16), inn=1.-smoothstep(-.03,.03,vU);
+    vert: V3 + 'attribute float aU; varying float vU;' + (grow ? SPROUT.agate[0] : ''), vmain: V3M + 'vU=aU;' + (grow ? SPROUT.agate[1] : ''),
+    frag: TRI + 'varying float vU; uniform float uGlow; float h1(float x){return fract(sin(x*91.7)*4375.5);}',
+    color: ROCK + `float crust=smoothstep(.80,.86,vU+(A.h-.5)*.16), inn=1.-smoothstep(-.03,.03,vU);
  float q=clamp(vU,0.,1.)*17.+(A.h-.5)*2.6+(B.h-.5)*.30, i=floor(q), f=fract(q), aw=fwidth(q); float st=mix(h1(i),h1(i+1.),smoothstep(.62-aw,1.,f));
  vec3 ag=mix(vec3(.002,.009,.050),vec3(.008,.115,.72),smoothstep(.10,.72,st)); ag=mix(ag,vec3(.66,.82,1.),smoothstep(.80,1.,st)*.85);
  ag=mix(ag,vec3(.75,.87,1.),(1.-smoothstep(.0,.10,abs(vU-.06)))*.7); vec3 druse=mix(vec3(.003,.012,.06),vec3(.02,.16,.75),smoothstep(.3,.9,B.tone)); ag=mix(ag,druse,inn); diffuseColor.rgb=mix(ag,rockC,crust);`,
@@ -432,7 +485,7 @@ async function start() {
   });
   const rockMat = rock(false), cutMat = agate(false);
   const cryMat = patch(new T.MeshPhysicalMaterial({ roughness: .10, metalness: .62, envMapIntensity: 2.4, clearcoat: 1, clearcoatRoughness: .04 }), uni, {
-    vert: 'uniform float uBuild; attribute float aTip, aAng, aHue; varying float vTip, vAng, vHue;', vmain: 'vTip=aTip; vAng=aAng; vHue=aHue; transformed*=smoothstep(aHue*.2,.4+aHue*.2,uBuild);',
+    vert: SPROUT.crystal[0] + 'attribute float aTip, aAng; varying float vTip, vAng, vHue;', vmain: 'vTip=aTip; vAng=aAng; vHue=aHue;' + SPROUT.crystal[1],
     frag: 'varying float vTip, vAng, vHue; uniform float uGlow, uFocus, uPick;',
     color: `vec3 cc=mix(vec3(.001,.006,.045),vec3(.008,.13,.82),smoothstep(.15,.95,vTip+(vHue-.5)*.35)); cc=mix(cc,vec3(.42,.68,1.),smoothstep(.62,1.05,vTip)*vHue*vHue*.85); diffuseColor.rgb=cc;
  float pick=mix(1.,.35+2.6*smoothstep(.2,.95,cos(vAng-uFocus)),uPick);`,
@@ -440,25 +493,23 @@ async function start() {
   });
 
   await new Promise(r => setTimeout(r));
-  const shells = await shell(small ? 72 : 104), geo = crystalGeo(), COUNT = small ? 420 : 640;
+  const shells = await shell(small ? 72 : 104), geo = crystalGeo(), COUNT = CRYSTALS[small ? 'tall' : 'wide'];
+  // At the top of the page the stone grows in place; anywhere else it turns and closes as it comes in.
+  const top = scrollY < innerHeight * .5, sprouts = top && !calm.matches;
   const halves = [];
   for (const side of [-1, 1]) {
     await breath();
     const g = new T.Group(), add = m => { m.castShadow = m.receiveShadow = true; g.add(m); return m; };
-    add(new T.Mesh(shells(side), rockMat)); await breath(); add(new T.Mesh(cut(side, small ? 70 : 110), cutMat));
-    const cry = add(new T.InstancedMesh(geo.clone(), cryMat, COUNT)), r = rng(side + 9), ang = new Float32Array(COUNT), hue = new Float32Array(COUNT);
-    const up = new T.Vector3(0, 1, 0), m = new T.Matrix4(), q = new T.Quaternion(), qs = new T.Quaternion(), V = a => new T.Vector3(...a);
-    for (let i = 0; i < COUNT; i++) {
-      const a = r() * TAU, h = hollow(a), k = Math.sqrt(r()) * .985, t = k * h, e = .012, p = V(face(t, a, side));
-      const n = V(face(Math.min(t + e, h * .99), a, side)).sub(p).cross(V(face(t, a + .03, side)).sub(p)).normalize(); if (n.x * side > 0) n.negate();
-      n.x -= side * .35; n.add(new T.Vector3(r() - .5, r() - .5, r() - .5).multiplyScalar(.75)).normalize();
-      const room = Math.abs(p.x - crack(p.y, p.z)) + .03, big = r() < .14 ? 1.7 : 1; let l = (.10 + .26 * r() * r()) * big; l = Math.min(l, room / Math.max(.3, -n.x * side) * .96, .4);
-      const w = Math.min(l * (.13 + .13 * r()), .062); q.setFromUnitVectors(up, n); qs.setFromAxisAngle(up, r() * TAU); q.multiply(qs);
-      cry.setMatrixAt(i, m.compose(p.addScaledVector(n, -.025), q, new T.Vector3(w, l + .025, w))); ang[i] = a; hue[i] = r();
-    }
+    add(new T.Mesh(shells.whole(side), rockMat)); await breath(); const young = sprouts && await shells.chunks(side, PIECES[portrait ? 'tall' : 'wide']); add(new T.Mesh(cut(side, small ? 70 : 110), cutMat));
+    const cry = add(new T.InstancedMesh(geo.clone(), cryMat, COUNT)), ang = new Float32Array(COUNT), hue = new Float32Array(COUNT);
+    const up = new T.Vector3(0, 1, 0), m = new T.Matrix4(), q = new T.Quaternion(), qs = new T.Quaternion();
+    crystals(side, COUNT).forEach((c, i) => {
+      const n = new T.Vector3(...c.n); q.setFromUnitVectors(up, n); qs.setFromAxisAngle(up, c.turn); q.multiply(qs);
+      cry.setMatrixAt(i, m.compose(new T.Vector3(...c.p).addScaledVector(n, -.025), q, new T.Vector3(c.w, c.l + .025, c.w))); ang[i] = c.a; hue[i] = c.hue;
+    });
     cry.geometry.setAttribute('aAng', new T.InstancedBufferAttribute(ang, 1)); cry.geometry.setAttribute('aHue', new T.InstancedBufferAttribute(hue, 1)); cry.frustumCulled = false;
     const lamp = new T.PointLight(0x4d8dff, 0, 3, 1.6); lamp.position.set(side * .02, .05, 0); g.add(lamp); scene.add(g);
-    halves.push({ g, side, lamp });
+    halves.push({ g, side, lamp, young, whole: g.children[0].geometry });
   }
   await breath();
 
@@ -472,6 +523,43 @@ async function start() {
   const blob = (stops) => { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'), gr = x.createRadialGradient(128, 128, 0, 128, 128, 128); stops.forEach(([o, s]) => gr.addColorStop(o, s)); x.fillStyle = gr; x.fillRect(0, 0, 256, 256); return new T.CanvasTexture(c); };
   const dust = new T.Points(dg, new T.PointsMaterial({ map: blob([[0, '#fff'], [1, '#fff0']]), color: 0x8db8ff, size: .022, transparent: true, opacity: 0, depthWrite: false, blending: T.AdditiveBlending })); scene.add(dust);
   const shade = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map: blob([[0, 'rgba(16,22,34,.55)'], [.45, 'rgba(16,22,34,.20)'], [1, 'rgba(16,22,34,0)']]), transparent: true, depthWrite: false, toneMapped: false })); shade.position.z = -1.2; scene.add(shade);
+
+  // Once whole, the stone splits by itself: a burning cut runs down the crack, the halves fly apart and settle.
+  const SWEEP = .26, BURST = .64, blow = { t: sprouts ? 0 : 9, split: 1, open: 0, y: 0, heat: 0, flash: 0, jolt: 0 };
+  function forge() {
+    const g = new T.Group(), loop = Array.from({ length: SEG + 1 }, (_, i) => face(1, i / SEG * TAU, 1)), ys = loop.map(v => v[1]), hi = Math.max(...ys), lo = Math.min(...ys);
+    const pos = [], cutAt = [], idx = [], burn = new T.MeshBasicMaterial({ side: T.DoubleSide, transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
+    loop.forEach(([x, y, z], i) => { for (const e of [-1, 1]) { pos.push(x + e * .22, y * 1.01, z * 1.01); cutAt.push(e, (hi - y) / (hi - lo)); } if (i < SEG) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); } });
+    const sg = new T.BufferGeometry(); sg.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); sg.setAttribute('aCut', new T.BufferAttribute(new Float32Array(cutAt), 2)); sg.setIndex(idx);
+    const seam = new T.Mesh(sg, patch(burn, uni, {
+      vert: 'attribute vec2 aCut; varying vec2 vCut; varying float vFront;', vmain: 'vCut=aCut; vFront=(modelViewMatrix*vec4(position,1.)).z-modelViewMatrix[3].z;',
+      frag: 'varying vec2 vCut; varying float vFront; uniform float uCut, uBurn;',
+      color: `float past=uCut-vCut.y, hot=exp(-max(past,0.)*5.), d=abs(vCut.x), core=1.-smoothstep(.0,.07+.15*hot,d), halo=pow(1.-d,2.2);
+ diffuseColor=vec4(mix(vec3(.0,.10,1.),vec3(.62,.84,1.),core),uBurn*smoothstep(0.,.03,past)*min(1.,core+halo*(.6+.4*hot))*smoothstep(-.05,.15,vFront));`,
+    }));
+    const n = small ? 34 : 64, r = rng(77), chips = new T.InstancedMesh(crystalGeo(), new T.MeshStandardMaterial({ roughness: .22, metalness: .35 }), n), tone = new T.Color(); chips.frustumCulled = false;
+    const bits = Array.from({ length: n }, (_, i) => {
+      const a = (r() - .5) * 2.7 + Math.PI / 2, [x, y, z] = face(1, a, 1), way = r() < .5 ? -1 : 1, late = i % 3 === 0; chips.setColorAt(i, tone.set(r() < .3 ? 0x23272f : [0x0f46d8, 0x2a6cff, 0x7fb2ff][Math.floor(r() * 3)]));
+      return { x, y, z, at: late ? (hi - y) / (hi - lo) * SWEEP : BURST, vx: way * (.5 + 2 * r()), vy: .3 + 1.6 * r(), vz: .5 + 1.6 * r(), s: .010 + .028 * r() ** 2, w: 4 + 10 * r(), ax: new T.Vector3(r() - .5, r() - .5, r() - .5).normalize(), life: .55 + .6 * r() };
+    });
+    seam.renderOrder = 5; seam.frustumCulled = false; g.add(seam, chips); scene.add(g); return { g, chips, bits, hi, lo };
+  }
+  const strike = sprouts && forge();
+  function endStrike() { blow.t = 9; blow.open = blow.heat = blow.flash = blow.jolt = 0; if (strike && strike.g.parent) { scene.remove(strike.g); strike.g.children.forEach(m => { m.geometry.dispose(); m.material.dispose(); }); } halves.forEach(({ side, lamp }) => lamp.position.set(side * .02, .05, 0)); }
+  function hit(dt) {
+    if (blow.t >= 9) { blow.split += (1 - blow.split) * (1 - Math.exp(-dt * 6)); return; }
+    if (build === 1) { if (!blow.t) wake(); blow.t += dt; }
+    const t = blow.t - .12, run = clamp(t / SWEEP), u = t - BURST, fade = 1 - smooth(clamp(u / .12)); if (u > 1.4) { endStrike(); return; }
+    // Closed, then torn apart in a few frames, a little past the usual gap, and straight back to it
+    const snap = clamp(u / .07); blow.split = u < 0 ? 0 : u < .07 ? 1.8 * (1 - (1 - snap) ** 3) : 1 + .8 * Math.exp(-(u - .07) * 8); blow.open = Math.max(0, blow.split - 1);
+    blow.y = mix(strike.hi, strike.lo - .15, run * run * (2.2 - 1.2 * run)); blow.heat = t < 0 ? 0 : (u < 0 ? mix(1, .55, clamp((t - SWEEP) / .2)) : 1.5 * fade);
+    blow.flash = t < 0 ? 0 : 7 * smooth(clamp((t - .1) / .3)) * (u < 0 ? 1 : 1.7 * Math.exp(-u * 4)); blow.jolt = t > .06 && u < 0 ? Math.sin(t * 95) * (t < SWEEP ? .006 : .004 + .01 * clamp((t - SWEEP) / (BURST - SWEEP))) : u >= 0 ? Math.sin(u * 105) * .022 * Math.exp(-u * 13) : 0;
+    uni.uCut.value = t < 0 ? -1 : (strike.hi - blow.y) / (strike.hi - strike.lo); uni.uBurn.value = fade * (.86 + .14 * Math.sin(t * 60));
+    strike.bits.forEach((c, i) => {
+      const q = t - c.at, k = q < 0 ? 0 : clamp(1 - q / c.life), out = (1 - Math.exp(-6 * Math.max(0, q))) * .42;
+      mp.set(c.x + c.vx * out, c.y + c.vy * out - 1.6 * q * q, c.z + c.vz * out); mq.setFromAxisAngle(c.ax, c.w * q); ms.set(c.s * k, c.s * 4 * k, c.s * k); strike.chips.setMatrixAt(i, mt.compose(mp, mq, ms));
+    }); strike.chips.instanceMatrix.needsUpdate = true;
+  }
 
   let quality = 1, slow = 0, frames = -150, before = 0, tune = true;
   let poses = [], reveal = 0, shown = null, stale = false, was = '';
@@ -504,13 +592,16 @@ async function start() {
   const mouse = { x: 0, y: 0, tx: 0, ty: 0, near: 0, on: false };
   addEventListener('pointermove', e => { if (e.pointerType === 'touch') return; mouse.on = true; mouse.x = e.clientX / W * 2 - 1; mouse.y = 1 - e.clientY / H * 2; });
   root.addEventListener('pointerleave', () => { mouse.on = false; mouse.x = mouse.y = 0; });
-  const eu = new T.Euler(0, 0, 0, 'XYZ'), off = new T.Vector3(), mt = new T.Matrix4(), mq = new T.Quaternion(), ms = new T.Vector3(), mp = new T.Vector3();
+  const up = new T.Vector3(0, 1, 0), eu = new T.Euler(0, 0, 0, 'XYZ'), off = new T.Vector3(), mt = new T.Matrix4(), mq = new T.Quaternion(), ms = new T.Vector3(), mp = new T.Vector3();
   let sy = scrollY, last = 0, clock = 0, dark = night, focus = 0, pick = 0, askOpen = 0, pace = 1, live = 0;
-  // Over its outline the stone appears in the very same pose; anywhere else it turns and closes as it comes in.
-  const traced = scrollY < innerHeight * .5, skins = traced && !calm.matches ? [[0, rock(true)], [1, agate(true)]] : [];
-  skins.forEach(([, m]) => { m.transparent = true; });
-  const wear = young => skins.forEach(([i, m]) => halves.forEach(({ g }) => { g.children[i].material = young ? m : [rockMat, cutMat][i]; g.children[i].renderOrder = young ? 2 - i : 0; }));
-  let build = skins.length ? 0 : 1, intro = calm.matches || traced ? 1 : 0;
+  // Shadows are drawn with a material of their own, which has to grow in step with the visible one.
+  const cast = (kind, vert = '') => patch(new T.MeshBasicMaterial(), uni, { vert: vert + SPROUT[kind][0], vmain: SPROUT[kind][1] });
+  const skins = sprouts ? [[rock(true), cast('rock')], [agate(true), cast('agate', 'attribute float aU;')], [cryMat, cast('crystal')]] : [];
+  const wear = young => skins.forEach(([m, shadow], i) => halves.forEach(half => {
+    const mesh = half.g.children[i]; mesh.material = young ? m : [rockMat, cutMat, cryMat][i]; mesh.customDepthMaterial = young ? shadow : undefined;
+    if (!i) { mesh.geometry = young ? half.young : half.whole; if (!young) half.young.dispose(); }
+  }));
+  let build = skins.length ? 0 : 1, intro = calm.matches || top ? 1 : 0;
 
   const lifted = s => { const lift = Math.max(0, scrollY - contact.offsetTop) / H * 2, up = p => p.map((v, i) => i === 1 ? v + lift : v); return { ...s, l: up(s.l), r: up(s.r) }; };
   const blend = (a, b, t) => { const v = (p, q) => p.map((x, i) => mix(x, q[i], t)); return { l: v(a.l, b.l), r: v(a.r, b.r), o: mix(a.o, b.o, t), b: mix(a.b, b.b, t), k: mix(a.k, b.k, t) }; };
@@ -531,7 +622,7 @@ async function start() {
     }
     const idle = now - life.at > REST; pace += ((idle ? 0 : 1) - pace) * ease(idle ? 2 : 3);
     if (!still) clock += dt * pace * live;
-    sy = trip.on ? scrollY : sy + (scrollY - sy) * ease(9); if (canvas.classList.contains('ready')) { if (build < 1) { build = Math.min(1, build + dt / 2.2); if (build === 1) wear(false); } intro += (1 - intro) * ease(1.9); live += (1 - live) * ease(1.2); }
+    sy = trip.on ? scrollY : sy + (scrollY - sy) * ease(9); if (canvas.classList.contains('ready')) { if (build < 1) { build = Math.min(1, build + dt / 2.8); if (build === 1) wear(false); } intro += (1 - intro) * ease(1.9); live += (1 - live) * ease(1.2); }
     dark += (night - dark) * ease(18);
     if (!still) { mouse.tx += (mouse.x * live - mouse.tx) * ease(3); mouse.ty += (mouse.y * live - mouse.ty) * ease(3); }
     reveal += ((project.id ? 1 : 0) - reveal) * ease(4.5); keys[workAt][1] = blend(poses[0], poses[1], reveal);
@@ -540,15 +631,17 @@ async function start() {
     const near = clamp(1 - (top - sy) / (H * .5)); ask.flash *= still ? 0 : Math.exp(-dt * 1.6); askOpen += (near * (ask.fill * .20 + ask.flash * .16) - askOpen) * ease(3.5);
     const whole = 1 - clamp(s.b * 3), dx = (mouse.x - s.l[0]) * hw, dy = (mouse.y - s.l[1]) * HH;
     mouse.near += ((mouse.on && !still ? live * Math.exp(-(dx * dx + dy * dy) / (s.l[2] * s.l[2]) * .9) : 0) - mouse.near) * ease(4);
-    const open = s.o + askOpen + whole * (mouse.near * .085 + (1 - intro) * .55 + (still ? 0 : .006 * Math.sin(clock * .9)));
+    if (blow.t < 9 && whole < .98) endStrike(); hit(dt); const open = (s.o + askOpen + whole * (mouse.near * .085 + (1 - intro) * .55 + (still ? 0 : .006 * Math.sin(clock * .9)))) * mix(1, blow.split, whole);
     halves.forEach(({ g, side, lamp }) => {
       const p = side < 0 ? s.l : s.r, sway = still ? 0 : Math.sin(clock * .35 + (1 - whole) * side) * .07;
       eu.set(p[3] - mouse.ty * .10, p[4] + mouse.tx * .16 + sway + (1 - intro) * 1.1, p[5]); g.quaternion.setFromEuler(eu);
       off.set(side * open * p[2], 0, 0).applyQuaternion(g.quaternion);
       g.position.set(p[0] * hw, p[1] * HH + (still ? 0 : Math.sin(clock * .6 + (1 - whole) * side) * .022), 0).add(off); g.scale.setScalar(p[2] * mix(.86, 1, intro));
-      lamp.intensity = (.35 + 1.1 * dark) * p[2] * p[2] * (.35 + clamp(open * 9 + s.b));
+      if (blow.t < 9) { g.position.x += blow.jolt * p[2]; g.quaternion.multiply(mq.setFromAxisAngle(up, side * .05 * blow.open)); lamp.position.set(side * mix(.02, .16, blow.heat), blow.heat ? mix(blow.y, 0, clamp((blow.t - .12 - SWEEP) / .1)) : .05, blow.heat ? 1.5 : 0); }
+      lamp.intensity = (.35 + 1.1 * dark) * p[2] * p[2] * (.35 + clamp(open * 9 + s.b) + blow.flash * .35 + blow.heat * 11);
     });
-    uni.uBuild.value = build; uni.uGlow.value = mix(1.3, 1.25, dark) + ask.flash * near * 5; pick += ((active < 0 ? 0 : 1) - pick) * ease(5); uni.uPick.value = s.k * pick; const goal = active < 0 ? focus : mix(2.2, -2.2, active / (items.length - 1)); focus += (goal - focus) * ease(3.2); uni.uFocus.value = focus;
+    if (blow.t < 9) { strike.g.position.copy(halves[0].g.position).add(halves[1].g.position).multiplyScalar(.5); strike.g.quaternion.setFromEuler(eu); strike.g.scale.setScalar(s.l[2]); }
+    uni.uBuild.value = build; uni.uGlow.value = mix(1.3, 1.25, dark) + blow.flash + ask.flash * near * 5; pick += ((active < 0 ? 0 : 1) - pick) * ease(5); uni.uPick.value = s.k * pick; const goal = active < 0 ? focus : mix(2.2, -2.2, active / (items.length - 1)); focus += (goal - focus) * ease(3.2); uni.uFocus.value = focus;
     const cx = (s.l[0] + s.r[0]) / 2 * hw * (1 - s.k) + s.l[0] * hw * s.k, cy = (s.l[1] + s.r[1]) / 2 * HH, cs = Math.max(s.l[2], .55);
     const calmBox = menu.on && jaws ? jaws.box : project.id ? story : quiet[stage], drift = menu.on ? 0 : scrollY - scenes[stage].offsetTop;
     bits.forEach((c, i) => {
@@ -566,15 +659,15 @@ async function start() {
     requestAnimationFrame(frame);
   }
   layout(); addEventListener('resize', layout); document.fonts?.ready.then(layout); new ResizeObserver(layout).observe($('main'));
+  uni.uTex.value = await skin;
+  if (skins.length) { wear(true); uni.uBuild.value = 0; }
   await R.compileAsync(scene, cam); R.render(scene, cam);
-  if (skins.length) { await breath(); wear(true); uni.uBuild.value = 0; await R.compileAsync(scene, cam); R.render(scene, cam); }
-  // The stone comes in as soon as the last line is drawn, or at once if the reader has already moved on.
-  const drawing = outline.getAnimations({ subtree: true }).filter(a => a.effect.getComputedTiming().endTime < Infinity);
-  while (traced && scrollY < 2 && !menu.on && drawing.some(a => a.playState === 'running')) await new Promise(requestAnimationFrame);
   // Let one frame put everything in its place while the canvas is still hidden.
   life.start = run; wake(); await new Promise(requestAnimationFrame);
-  if (scrollY < 2 && !menu.on && skins.length) canvas.classList.add('build'); else { build = 1; wear(false); }
-  canvas.classList.add('ready'); outline.classList.add('done'); wake();
-  setTimeout(() => { canvas.classList.remove('build'); outline.remove(); }, 1700);
+  if (scrollY < 2 && !menu.on && skins.length) canvas.classList.add('build'); else { build = blow.split = 1; wear(false); endStrike(); }
+  canvas.classList.add('ready'); glow.animate([{ opacity: getComputedStyle(glow).opacity }, { opacity: 0, scale: '.25 .6' }], { duration: 900, easing: 'ease-in', fill: 'forwards' }); wake();
+  setTimeout(() => { canvas.classList.remove('build'); glow.remove(); }, 1700);
+  // The materials of the grown stone are prepared while it grows
+  if (build < 1) { const g = new T.Group(); halves.forEach(h => [[h.whole, rockMat], [h.g.children[1].geometry, cutMat]].forEach(([a, m]) => { const q = new T.Mesh(a, m); q.castShadow = q.receiveShadow = true; g.add(q); })); R.compileAsync(g, cam, scene); }
 }
-requestAnimationFrame(() => setTimeout(() => start().catch(e => { console.error(e); $('#stone').remove(); }), 60));
+requestAnimationFrame(() => setTimeout(() => start().catch(e => { console.error(e); $('#stone').remove(); glow.remove(); }), 60));
