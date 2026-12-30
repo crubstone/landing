@@ -392,13 +392,16 @@ function placeOutline() {
   if (!outline.isConnected) return;
   measure(); const [x, y, s] = fitPose(poseOf('hero'), scenes[0], 'hero')[0].l;
   outline.style.cssText = `--x:${(x + 1) * W / 2}px;--y:${(1 - y) * H / 2}px;--r:${s * H / 4 * REACH}px`;
-  // Where the reveal's soft edge starts: at the foot of the stone, see #stone.build
-  stone.style.setProperty('--foot', `${clamp((1.008 - (1 - y) / 2 - s / 4 * REACH * 1.12) / 1.4) * 100}%`);
 }
 placeOutline(); document.fonts?.ready.then(placeOutline); addEventListener('resize', placeOutline);
 
 // Building the scene is split into short steps, or the outline would freeze halfway through its drawing.
 const breath = () => new Promise(r => setTimeout(r));
+
+// The stone growing over its outline: grains of rock, in their final dark colour, spread all over it in the order of the
+// height map and take on relief. Only for the first seconds: discard is costly, so these are spare materials.
+const SPROUT = `float seed=clamp((rockAt(1.3,1.).h*.5+rockAt(3.7,1.).h*.5-.36)/.36,0.,1.), ripe=(uBuild-.08)/.92-seed*.26; if(ripe<=0.) discard;
+ diffuseColor.a=smoothstep(0.,.7,ripe); rockN=normalize(mix(normalize(vON),rockN,smoothstep(0.,.4,ripe)));`;
 
 async function start() {
   T = await import('./vendor/three.min.js');
@@ -416,19 +419,20 @@ async function start() {
   Object.assign(key.shadow.camera, { left: -3.6, right: 3.6, top: 3, bottom: -3, near: 1, far: 14 }); key.shadow.bias = -.0006; key.shadow.normalBias = .02; scene.add(key);
   const rim = new T.DirectionalLight(0x5b9bff, 1); rim.position.set(5, 1.5, -4); scene.add(rim);
 
-  const uni = { uTex: { value: await surface() }, uGlow: { value: 0 }, uFocus: { value: 0 }, uPick: { value: 0 } };
-  const rockMat = patch(new T.MeshStandardMaterial({ roughness: .82, metalness: 0 }), uni, { vert: V3, vmain: V3M, frag: TRI, color: ROCK + 'diffuseColor.rgb=rockC;', rough: 'roughnessFactor=mix(.92,.46,smoothstep(.55,.9,B.tone));', normal: 'normal=normalize(normalMatrix*rockN);' });
-  const cutMat = patch(new T.MeshPhysicalMaterial({ roughness: .3, metalness: 0, clearcoat: .55, clearcoatRoughness: .12 }), uni, {
+  const uni = { uTex: { value: await surface() }, uGlow: { value: 0 }, uFocus: { value: 0 }, uPick: { value: 0 }, uBuild: { value: 1 } };
+  const rock = grow => patch(new T.MeshStandardMaterial({ roughness: .82, metalness: 0 }), uni, { vert: V3, vmain: V3M, frag: TRI + 'uniform float uBuild;', color: ROCK + (grow ? SPROUT : '') + 'diffuseColor.rgb=rockC;', rough: 'roughnessFactor=mix(.92,.46,smoothstep(.55,.9,B.tone));', normal: 'normal=normalize(normalMatrix*rockN);' });
+  const agate = grow => patch(new T.MeshPhysicalMaterial({ roughness: .3, metalness: 0, clearcoat: .55, clearcoatRoughness: .12 }), uni, {
     vert: V3 + 'attribute float aU; varying float vU;', vmain: V3M + 'vU=aU;',
-    frag: TRI + 'varying float vU; uniform float uGlow; float h1(float x){return fract(sin(x*91.7)*4375.5);}',
-    color: ROCK + `float crust=smoothstep(.80,.86,vU+(A.h-.5)*.16), inn=1.-smoothstep(-.03,.03,vU);
+    frag: TRI + 'varying float vU; uniform float uGlow, uBuild; float h1(float x){return fract(sin(x*91.7)*4375.5);}',
+    color: ROCK + (grow ? SPROUT : '') + `float crust=smoothstep(.80,.86,vU+(A.h-.5)*.16), inn=1.-smoothstep(-.03,.03,vU);
  float q=clamp(vU,0.,1.)*17.+(A.h-.5)*2.6+(B.h-.5)*.30, i=floor(q), f=fract(q), aw=fwidth(q); float st=mix(h1(i),h1(i+1.),smoothstep(.62-aw,1.,f));
  vec3 ag=mix(vec3(.002,.009,.050),vec3(.008,.115,.72),smoothstep(.10,.72,st)); ag=mix(ag,vec3(.66,.82,1.),smoothstep(.80,1.,st)*.85);
  ag=mix(ag,vec3(.75,.87,1.),(1.-smoothstep(.0,.10,abs(vU-.06)))*.7); vec3 druse=mix(vec3(.003,.012,.06),vec3(.02,.16,.75),smoothstep(.3,.9,B.tone)); ag=mix(ag,druse,inn); diffuseColor.rgb=mix(ag,rockC,crust);`,
     rough: 'roughnessFactor=mix(mix(.24,.42,inn),.88,crust);', normal: 'normal=normalize(normalMatrix*normalize(mix(normalize(vON),rockN,max(crust,inn*.8)+.10)));', emit: 'totalEmissiveRadiance+=ag*(1.-crust)*uGlow*mix(.05,.16,inn);',
   });
+  const rockMat = rock(false), cutMat = agate(false);
   const cryMat = patch(new T.MeshPhysicalMaterial({ roughness: .10, metalness: .62, envMapIntensity: 2.4, clearcoat: 1, clearcoatRoughness: .04 }), uni, {
-    vert: 'attribute float aTip, aAng, aHue; varying float vTip, vAng, vHue;', vmain: 'vTip=aTip; vAng=aAng; vHue=aHue;',
+    vert: 'uniform float uBuild; attribute float aTip, aAng, aHue; varying float vTip, vAng, vHue;', vmain: 'vTip=aTip; vAng=aAng; vHue=aHue; transformed*=smoothstep(aHue*.2,.4+aHue*.2,uBuild);',
     frag: 'varying float vTip, vAng, vHue; uniform float uGlow, uFocus, uPick;',
     color: `vec3 cc=mix(vec3(.001,.006,.045),vec3(.008,.13,.82),smoothstep(.15,.95,vTip+(vHue-.5)*.35)); cc=mix(cc,vec3(.42,.68,1.),smoothstep(.62,1.05,vTip)*vHue*vHue*.85); diffuseColor.rgb=cc;
  float pick=mix(1.,.35+2.6*smoothstep(.2,.95,cos(vAng-uFocus)),uPick);`,
@@ -503,7 +507,10 @@ async function start() {
   const eu = new T.Euler(0, 0, 0, 'XYZ'), off = new T.Vector3(), mt = new T.Matrix4(), mq = new T.Quaternion(), ms = new T.Vector3(), mp = new T.Vector3();
   let sy = scrollY, last = 0, clock = 0, dark = night, focus = 0, pick = 0, askOpen = 0, pace = 1, live = 0;
   // Over its outline the stone appears in the very same pose; anywhere else it turns and closes as it comes in.
-  const traced = scrollY < innerHeight * .5; let intro = calm.matches || traced ? 1 : 0;
+  const traced = scrollY < innerHeight * .5, skins = traced && !calm.matches ? [[0, rock(true)], [1, agate(true)]] : [];
+  skins.forEach(([, m]) => { m.transparent = true; });
+  const wear = young => skins.forEach(([i, m]) => halves.forEach(({ g }) => { g.children[i].material = young ? m : [rockMat, cutMat][i]; g.children[i].renderOrder = young ? 2 - i : 0; }));
+  let build = skins.length ? 0 : 1, intro = calm.matches || traced ? 1 : 0;
 
   const lifted = s => { const lift = Math.max(0, scrollY - contact.offsetTop) / H * 2, up = p => p.map((v, i) => i === 1 ? v + lift : v); return { ...s, l: up(s.l), r: up(s.r) }; };
   const blend = (a, b, t) => { const v = (p, q) => p.map((x, i) => mix(x, q[i], t)); return { l: v(a.l, b.l), r: v(a.r, b.r), o: mix(a.o, b.o, t), b: mix(a.b, b.b, t), k: mix(a.k, b.k, t) }; };
@@ -524,7 +531,7 @@ async function start() {
     }
     const idle = now - life.at > REST; pace += ((idle ? 0 : 1) - pace) * ease(idle ? 2 : 3);
     if (!still) clock += dt * pace * live;
-    sy = trip.on ? scrollY : sy + (scrollY - sy) * ease(9); if (canvas.classList.contains('ready')) { intro += (1 - intro) * ease(1.9); live += (1 - live) * ease(1.2); }
+    sy = trip.on ? scrollY : sy + (scrollY - sy) * ease(9); if (canvas.classList.contains('ready')) { if (build < 1) { build = Math.min(1, build + dt / 2.2); if (build === 1) wear(false); } intro += (1 - intro) * ease(1.9); live += (1 - live) * ease(1.2); }
     dark += (night - dark) * ease(18);
     if (!still) { mouse.tx += (mouse.x * live - mouse.tx) * ease(3); mouse.ty += (mouse.y * live - mouse.ty) * ease(3); }
     reveal += ((project.id ? 1 : 0) - reveal) * ease(4.5); keys[workAt][1] = blend(poses[0], poses[1], reveal);
@@ -541,7 +548,7 @@ async function start() {
       g.position.set(p[0] * hw, p[1] * HH + (still ? 0 : Math.sin(clock * .6 + (1 - whole) * side) * .022), 0).add(off); g.scale.setScalar(p[2] * mix(.86, 1, intro));
       lamp.intensity = (.35 + 1.1 * dark) * p[2] * p[2] * (.35 + clamp(open * 9 + s.b));
     });
-    uni.uGlow.value = mix(1.3, 1.25, dark) + ask.flash * near * 5; pick += ((active < 0 ? 0 : 1) - pick) * ease(5); uni.uPick.value = s.k * pick; const goal = active < 0 ? focus : mix(2.2, -2.2, active / (items.length - 1)); focus += (goal - focus) * ease(3.2); uni.uFocus.value = focus;
+    uni.uBuild.value = build; uni.uGlow.value = mix(1.3, 1.25, dark) + ask.flash * near * 5; pick += ((active < 0 ? 0 : 1) - pick) * ease(5); uni.uPick.value = s.k * pick; const goal = active < 0 ? focus : mix(2.2, -2.2, active / (items.length - 1)); focus += (goal - focus) * ease(3.2); uni.uFocus.value = focus;
     const cx = (s.l[0] + s.r[0]) / 2 * hw * (1 - s.k) + s.l[0] * hw * s.k, cy = (s.l[1] + s.r[1]) / 2 * HH, cs = Math.max(s.l[2], .55);
     const calmBox = menu.on && jaws ? jaws.box : project.id ? story : quiet[stage], drift = menu.on ? 0 : scrollY - scenes[stage].offsetTop;
     bits.forEach((c, i) => {
@@ -552,7 +559,7 @@ async function start() {
       c.q = mix(c.q ?? 1, clamp((away - 12) / 40), ease(6)); ms.setScalar(c.s * e * c.q * (portrait ? .7 : 1)); crumbs.setMatrixAt(i, mt.compose(mp, mq, ms));
     }); crumbs.instanceMatrix.needsUpdate = true;
     dust.material.opacity = .55 * dark; dust.rotation.y = clock * .012; dust.position.y = sy * .00012;
-    shade.position.x = s.l[0] * hw * 1.05; shade.position.y = s.l[1] * HH - s.l[2] * 1.18; shade.scale.set(s.l[2] * 3, s.l[2] * .42, 1); shade.material.opacity = (1 - dark) * whole;
+    shade.position.x = s.l[0] * hw * 1.05; shade.position.y = s.l[1] * HH - s.l[2] * 1.18; shade.scale.set(s.l[2] * 3, s.l[2] * .42, 1); shade.material.opacity = (1 - dark) * whole * smooth(build);
     scene.environmentIntensity = mix(1.0, .62, dark); key.intensity = mix(3.4, 2.6, dark); rim.intensity = mix(.6, 5, dark);
     R.render(scene, cam);
     if (idle && pace < .01 && Math.abs((project.id ? 1 : 0) - reveal) < .001 && !trip.on && Math.abs(scrollY - sy) < .5) { running = false; return; }
@@ -560,11 +567,14 @@ async function start() {
   }
   layout(); addEventListener('resize', layout); document.fonts?.ready.then(layout); new ResizeObserver(layout).observe($('main'));
   await R.compileAsync(scene, cam); R.render(scene, cam);
+  if (skins.length) { await breath(); wear(true); uni.uBuild.value = 0; await R.compileAsync(scene, cam); R.render(scene, cam); }
   // The stone comes in as soon as the last line is drawn, or at once if the reader has already moved on.
   const drawing = outline.getAnimations({ subtree: true }).filter(a => a.effect.getComputedTiming().endTime < Infinity);
   while (traced && scrollY < 2 && !menu.on && drawing.some(a => a.playState === 'running')) await new Promise(requestAnimationFrame);
-  if (traced && !calm.matches && scrollY < 2) canvas.classList.add('build');
-  canvas.classList.add('ready'); outline.classList.add('done'); life.start = run; wake();
+  // Let one frame put everything in its place while the canvas is still hidden.
+  life.start = run; wake(); await new Promise(requestAnimationFrame);
+  if (scrollY < 2 && !menu.on && skins.length) canvas.classList.add('build'); else { build = 1; wear(false); }
+  canvas.classList.add('ready'); outline.classList.add('done'); wake();
   setTimeout(() => { canvas.classList.remove('build'); outline.remove(); }, 1700);
 }
 requestAnimationFrame(() => setTimeout(() => start().catch(e => { console.error(e); $('#stone').remove(); }), 60));
