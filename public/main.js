@@ -525,7 +525,7 @@ async function start() {
   const shade = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map: blob([[0, 'rgba(16,22,34,.55)'], [.45, 'rgba(16,22,34,.20)'], [1, 'rgba(16,22,34,0)']]), transparent: true, depthWrite: false, toneMapped: false })); shade.position.z = -1.2; scene.add(shade);
 
   // Once whole, the stone splits by itself: a burning cut runs down the crack, the halves fly apart and settle.
-  const SWEEP = .26, BURST = .64, blow = { t: sprouts ? 0 : 9, split: 1, open: 0, y: 0, heat: 0, flash: 0, jolt: 0 };
+  const SWEEP = .09, BURST = .66, SNAP = .07, PULL = 7.5, PEAK = 2.3, blow = { t: sprouts ? 0 : 9, split: 1, open: 0, y: 0, heat: 0, flash: 0, jolt: 0 };
   function forge() {
     const g = new T.Group(), loop = Array.from({ length: SEG + 1 }, (_, i) => face(1, i / SEG * TAU, 1)), ys = loop.map(v => v[1]), hi = Math.max(...ys), lo = Math.min(...ys);
     const pos = [], cutAt = [], idx = [], burn = new T.MeshBasicMaterial({ side: T.DoubleSide, transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
@@ -550,11 +550,11 @@ async function start() {
     if (blow.t >= 9) { blow.split += (1 - blow.split) * (1 - Math.exp(-dt * 6)); return; }
     if (build === 1) { if (!blow.t) wake(); blow.t += dt; }
     const t = blow.t - .12, run = clamp(t / SWEEP), u = t - BURST, fade = 1 - smooth(clamp(u / .12)); if (u > 1.4) { endStrike(); return; }
-    // Closed, then torn apart in a few frames, a little past the usual gap, and straight back to it
-    const snap = clamp(u / .07); blow.split = u < 0 ? 0 : u < .07 ? 1.8 * (1 - (1 - snap) ** 3) : 1 + .8 * Math.exp(-(u - .07) * 8); blow.open = Math.max(0, blow.split - 1);
+    // Closed and still, then torn apart in a few frames and at once drawn back to the usual gap with a soft landing
+    blow.split = u < 0 ? 0 : u < SNAP ? PEAK * (1 - (1 - u / SNAP) ** 3) : 1 + (PEAK - 1) * (1 + (u - SNAP) * PULL * .5) * Math.exp((SNAP - u) * PULL); blow.open = Math.max(0, blow.split - 1);
     blow.y = mix(strike.hi, strike.lo - .15, run * run * (2.2 - 1.2 * run)); blow.heat = t < 0 ? 0 : (u < 0 ? mix(1, .55, clamp((t - SWEEP) / .2)) : 1.5 * fade);
-    blow.flash = t < 0 ? 0 : 7 * smooth(clamp((t - .1) / .3)) * (u < 0 ? 1 : 1.7 * Math.exp(-u * 4)); blow.jolt = t > .06 && u < 0 ? Math.sin(t * 95) * (t < SWEEP ? .006 : .004 + .01 * clamp((t - SWEEP) / (BURST - SWEEP))) : u >= 0 ? Math.sin(u * 105) * .022 * Math.exp(-u * 13) : 0;
-    uni.uCut.value = t < 0 ? -1 : (strike.hi - blow.y) / (strike.hi - strike.lo); uni.uBurn.value = fade * (.86 + .14 * Math.sin(t * 60));
+    blow.flash = t < 0 ? 0 : 7 * smooth(clamp((t - .1) / .3)) * (u < 0 ? 1 : 1.7 * Math.exp(-u * 4)); blow.jolt = u >= 0 ? Math.sin(u * 105) * .022 * Math.exp(-u * 13) : 0;
+    uni.uCut.value = t < 0 ? -1 : (strike.hi - blow.y) / (strike.hi - strike.lo); uni.uBurn.value = fade * (.95 + .05 * Math.sin(t * 9));
     strike.bits.forEach((c, i) => {
       const q = t - c.at, k = q < 0 ? 0 : clamp(1 - q / c.life), out = (1 - Math.exp(-6 * Math.max(0, q))) * .42;
       mp.set(c.x + c.vx * out, c.y + c.vy * out - 1.6 * q * q, c.z + c.vz * out); mq.setFromAxisAngle(c.ax, c.w * q); ms.set(c.s * k, c.s * 4 * k, c.s * k); strike.chips.setMatrixAt(i, mt.compose(mp, mq, ms));
