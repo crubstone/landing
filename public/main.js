@@ -435,7 +435,7 @@ function fitPose(pose, el, kind) {
   } else {
     const s = kind === 'work' ? r : l, whole = !pose.b;
     if (portrait) {
-      const roof = whole ? Math.max(s.y - s.r, head - 6) : s.y - s.r, floor = Math.min(s.y + s.r, box.t - gap - (whole ? s.r * .14 : 0));
+      const roof = whole ? Math.max(s.y - s.r, head - 6) : s.y - s.r, floor = Math.min(s.y + s.r, box.t - gap - (whole ? s.r * .24 : 0));
       s.r = Math.min(s.r, (floor - roof) / 2); s.y = floor - s.r;
     } else if (kind === 'services') s.x = Math.min(s.x, box.l - gap * 1.5 - s.r * SIDE);
     else s.x = Math.max(s.x, box.r + gap * 1.5 + s.r * SIDE);
@@ -660,7 +660,7 @@ async function start() {
     const n = small ? 56 : 110, r = rng(77), geo = crystalGeo(), tone = new T.Color(), GRAVITY = 9, FLOOR = strike.lo; geo.center(); geo.computeBoundingBox();
     const thick = geo.boundingBox.max.x, half = geo.boundingBox.max.y;
     const mesh = new T.InstancedMesh(geo, new T.MeshStandardMaterial({ roughness: .3, metalness: .2, side: T.DoubleSide }), n);
-    const under = new T.InstancedMesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: blob([[0, 'rgba(10,16,30,.6)'], [.4, 'rgba(10,16,30,.28)'], [1, 'rgba(10,16,30,0)']]), transparent: true, depthWrite: false, toneMapped: false }), n);
+    const under = new T.InstancedMesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: blob([[0, `rgba(10,16,30,${portrait ? .95 : .6})`], [.4, `rgba(10,16,30,${portrait ? .5 : .28})`], [1, 'rgba(10,16,30,0)']]), transparent: true, depthWrite: false, toneMapped: false }), n);
     mesh.castShadow = mesh.receiveShadow = true;
     const parts = Array.from({ length: n }, (_, i) => {
       const [x, y, z] = face(1, (r() - .5) * 2.7 + Math.PI / 2, 1), early = i % 5 === 0, rock = r() < .42, size = .006 + .023 * r() ** 2.8, push = (early ? .6 : 1) * (1.6 - size * 18), way = r() < .5 ? -1 : 1;
@@ -689,21 +689,25 @@ async function start() {
       turn.setFromUnitVectors(axis, flat.normalize()); c.q.premultiply(turn.slerp(none, Math.exp(-(v.y ? 2 : 12) * h))).normalize();
       if (!v.y && Math.hypot(v.x, v.z) < .02 && Math.abs(axis.y) < .02) { c.still = true; v.set(0, 0, 0); }
     }
-    let seen = -1, over = false;
+    // A stone high on the screen, as on a phone, is level with the eye and its floor would be seen edge on. The floor then
+    // leans to the viewer, about the point the stone stands on, just enough to be looked at from above.
+    const floor = new T.Quaternion(), lying = new T.Quaternion(), side = new T.Vector3(1, 0, 0); let seen = -1, over = false, tip = -1;
     return (dt, t, s, show) => {
       if (over) return;
       const moving = parts.some(c => c.live && !c.still), fresh = t < 9 && parts.some(c => !c.live && t > c.at);
       mesh.visible = under.visible = show > 0 && (seen < 0 || parts.some(c => c.live) || fresh);
       for (const m of [mesh, under]) { m.position.set((s.l[0] + s.r[0]) / 2 * hw, (s.l[1] + s.r[1]) / 2 * HH, 0); m.scale.setScalar(s.l[2]); }
-      if (!moving && !fresh && show === seen) return;
+      const want = Math.max(0, (portrait ? .24 : .15) - Math.atan2(-(mesh.position.y + FLOOR * s.l[2]), DIST)), was = tip; tip = tip < 0 || !seen ? want : tip + (want - tip) * (1 - Math.exp(-dt * 6));
+      if (!moving && !fresh && show === seen && Math.abs(tip - was) < 1e-4) return;
       seen = show; const n = Math.max(1, Math.ceil(dt * 120)); let left = t < 9;
       parts.forEach((c, i) => {
         if (!c.live && t < 9 && t > c.at) { c.live = true; c.p.applyQuaternion(strike.g.quaternion); c.v.applyQuaternion(strike.g.quaternion); }
         if (c.live && !c.still) for (let k = 0; k < n; k++) if (!c.still) step(c, dt / n);
         const k = c.live ? show : 0; if (c.live) left = true;
         const high = c.p.y - FLOOR, soft = k * clamp(1 - high / .7) * 3.8 * c.wide;
-        mesh.setMatrixAt(i, mt.compose(c.p, c.q, ms.set(c.wide * k, c.long * k, c.wide * c.thin * k)));
-        under.setMatrixAt(i, mt.compose(mp.set(c.p.x, FLOOR + .002, c.p.z), none, ms.set(soft, 1, soft)));
+        const low = clamp(1 - high / .7), y = c.p.y - c.p.z * Math.sin(tip) * low; floor.setFromAxisAngle(side, tip * low);
+        mesh.setMatrixAt(i, mt.compose(mp.set(c.p.x, y, c.p.z), lying.multiplyQuaternions(floor, c.q), ms.set(c.wide * k, c.long * k, c.wide * c.thin * k)));
+        under.setMatrixAt(i, mt.compose(mp.set(c.p.x + (portrait ? c.wide * .5 : 0), FLOOR + .002 - c.p.z * Math.sin(tip) * low, c.p.z), floor, ms.set(soft, 1, soft)));
       });
       mesh.instanceMatrix.needsUpdate = under.instanceMatrix.needsUpdate = true;
       if (!left) { over = true; [mesh, under].forEach(m => { scene.remove(m); m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); m.dispose(); }); }
@@ -731,7 +735,8 @@ async function start() {
     jaws.box = { l: 0, r: W * .8, t: list, b: low };
   }
   function layout() {
-    measure(); const max = root.scrollHeight - innerHeight, fitted = scenes.map(el => fitPose(poseOf(el.dataset.scene), el, el.dataset.scene));
+    canvas.parentNode.style.height = 0; measure(); track = Math.min(contact.offsetTop, root.scrollHeight - H); canvas.parentNode.style.height = `${track + H}px`;
+    const max = root.scrollHeight - innerHeight, fitted = scenes.map(el => fitPose(poseOf(el.dataset.scene), el, el.dataset.scene));
     keys = scenes.map((el, i) => [Math.min(el.offsetTop, max), fitted[i][0]]); quiet = fitted.map(f => f[1]);
     poses = [keys[workAt][1], poseOf('work', 1)]; fitMenu();
     const about = $('.case .about'), top = work.getBoundingClientRect().top; story = { ...words(about, top), t: about.getBoundingClientRect().top - top };
@@ -763,7 +768,9 @@ async function start() {
   }));
   let build = skins.length ? 0 : 1, intro = calm.matches || top ? 1 : 0;
 
-  const lifted = s => { const lift = Math.max(0, scrollY - contact.offsetTop) / H * 2, up = p => p.map((v, i) => i === 1 ? v + lift : v); return { ...s, l: up(s.l), r: up(s.r) }; };
+  // Poses are kept as seen on the screen. Where the page carries the canvas itself, that part of the way is left out of the drawing.
+  const raise = (s, d) => { if (!d) return s; const up = p => p.map((v, i) => i === 1 ? v + d / H * 2 : v); return { ...s, l: up(s.l), r: up(s.r) }; };
+  const lifted = s => raise(s, Math.max(0, scrollY - contact.offsetTop)); let track = 0;
   const blend = (a, b, t) => { const v = (p, q) => p.map((x, i) => mix(x, q[i], t)); return { l: v(a.l, b.l), r: v(a.r, b.r), o: mix(a.o, b.o, t), b: mix(a.b, b.b, t), k: mix(a.k, b.k, t) }; };
   // The drawing around the growing stone: outlines of crystals go as the crystals fill them, lines on the rock settle into cracks
   function paintBuild() { uni.uWire.value = smooth(clamp((build - .2) / .4)); uni.uWorn.value = smooth(clamp((build - .5) / .5)); uni.uPaper.value.set(...LIGHT.map((v, i) => mix(v, DARK[i], night) / 255)); }
@@ -790,7 +797,7 @@ async function start() {
     if (!still) { mouse.tx += (mouse.x * live - mouse.tx) * ease(3); mouse.ty += (mouse.y * live - mouse.ty) * ease(3); }
     reveal += ((project.id ? 1 : 0) - reveal) * ease(4.5); keys[workAt][1] = blend(poses[0], poses[1], reveal);
     if (trip.on && !trip.from) trip.from = shown ?? sample(sy);
-    const page = trip.on ? blend(trip.from, sample(trip.to), trip.e) : lifted(sample(sy)), top = contact.offsetTop, s = menu.e && jaws ? blend(page, jaws, menu.e) : page; shown = page;
+    const page = trip.on ? blend(trip.from, sample(trip.to), trip.e) : lifted(sample(sy)), top = contact.offsetTop, free = trip.on || menu.e > 0, s = menu.e && jaws ? blend(page, jaws, menu.e) : free ? page : raise(page, -Math.max(0, scrollY - track)); shown = page; canvas.classList.toggle('free', free);
     const near = clamp(1 - (top - sy) / (H * .5)); ask.flash *= still ? 0 : Math.exp(-dt * 1.6); askOpen += (near * (ask.fill * .20 + ask.flash * .16) - askOpen) * ease(3.5);
     const whole = 1 - clamp(s.b * 3), dx = (mouse.x - s.l[0]) * hw, dy = (mouse.y - s.l[1]) * HH;
     mouse.near += ((mouse.on && !still ? live * Math.exp(-(dx * dx + dy * dy) / (s.l[2] * s.l[2]) * .9) : 0) - mouse.near) * ease(4);
@@ -817,7 +824,8 @@ async function start() {
       c.q = mix(c.q ?? 1, clamp((away - 12) / 40), ease(6)); ms.setScalar(c.s * e * c.q * (portrait ? .7 : 1)); crumbs.setMatrixAt(i, mt.compose(mp, mq, ms));
     }); crumbs.instanceMatrix.needsUpdate = true;
     dust.material.opacity = .55 * dark; dust.rotation.y = clock * .012; dust.position.y = sy * .00012;
-    shade.position.x = s.l[0] * hw * 1.05; shade.position.y = s.l[1] * HH - s.l[2] * 1.18; shade.scale.set(s.l[2] * 3, s.l[2] * .42, 1); shade.material.opacity = (1 - dark) * whole * smooth(build);
+    // On a phone the shadow is where the leaning floor is, right under the shards
+    shade.position.x = s.l[0] * hw * 1.05; shade.position.y = portrait ? (s.l[1] * HH - s.l[2] * 1.26) * (DIST - shade.position.z) / DIST : s.l[1] * HH - s.l[2] * 1.18; shade.scale.set(s.l[2] * 3, s.l[2] * (portrait ? .52 : .42), 1); shade.material.opacity = (1 - dark) * whole * smooth(build);
     scene.environmentIntensity = mix(1.0, .62, dark); key.intensity = mix(3.4, 2.6, dark); rim.intensity = mix(.6, 5, dark);
     R.render(scene, cam);
     if (idle && pace < .01 && Math.abs((project.id ? 1 : 0) - reveal) < .001 && !trip.on && Math.abs(scrollY - sy) < .5) { running = false; return; }
