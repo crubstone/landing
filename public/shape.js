@@ -66,3 +66,44 @@ export function crystals(side, count) {
     return { p, n, l, w: Math.min(l * (.13 + .13 * r()), .062), turn: r() * TAU, a, hue: r() };
   });
 }
+
+// The cracks all over the stone: borders of uneven cells around scattered sites, bent by a warp of space so that none is straight.
+const CELLS = 150, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], lone = rng(61);
+const sites = Array.from({ length: CELLS }, (_, i) => {
+  const y = 1 - 2 * (i + .5) / CELLS, a = i * 2.39996, q = Math.sqrt(1 - y * y), j = () => (lone() - .5) * .34; return unit(q * Math.cos(a) + j(), y + j(), q * Math.sin(a) + j());
+});
+const close = sites.map(c => sites.map((s, j) => [dot(c, s), j]).sort((a, b) => b[0] - a[0]).slice(1, 19).map(v => v[1]));
+// Some neighbours are one piece of rock, or the stone would look like a honeycomb
+const mate = sites.map((_, i) => i); for (let i = 0; i < CELLS; i++) { const j = close[i][Math.floor(lone() * 4)]; if (lone() < .55 && mate[i] === i && mate[j] === j) { mate[i] = j; mate[j] = i; } }
+const bend = (x, y, z) => [[3.1, 0], [1.7, 7], [5.3, 13]].map(([o, k]) => noise(x * 3 + o, y * 3 + k, z * 3) * .09 + noise(x * 9 + k, y * 9 + o, z * 9) * .030);
+function cells() {
+  const nodes = new Map(), edges = [];
+  sites.forEach((c, i) => {
+    const u = unit(...cross(c, Math.abs(c[1]) < .9 ? [0, 1, 0] : [1, 0, 0])), v = cross(c, u); let poly = [[-2, -2], [2, -2], [2, 2], [-2, 2]].map(([x, y]) => ({ x, y, j: -1 }));
+    for (const j of close[i]) {
+      const s = sites[j], A = 1 - dot(c, s), B = -dot(u, s), C = -dot(v, s), f = p => A + B * p.x + C * p.y, out = [];
+      poly.forEach((p, k) => { const q = poly[(k + 1) % poly.length], a = f(p), b = f(q); if (a >= 0) out.push(p); if (a >= 0 !== b >= 0) { const t = a / (a - b); out.push({ x: mix(p.x, q.x, t), y: mix(p.y, q.y, t), j: a >= 0 ? j : p.j }); } }); poly = out;
+    }
+    const key = poly.map((p, k) => [i, p.j, poly.at(k - 1).j].sort((a, b) => a - b).join());
+    poly.forEach((p, k) => { if (!nodes.has(key[k])) nodes.set(key[k], { q: unit(...c.map((w, m) => w + p.x * u[m] + p.y * v[m])), d: 1e9 }); if (i < p.j && mate[i] !== p.j) edges.push([key[k], key[(k + 1) % poly.length]]); });
+  });
+  return { nodes, edges: edges.filter(([a, b]) => a !== b && nodes.has(a) && nodes.has(b)) };
+}
+// The drawing of the stone, in its own space: the cracks of the rock and the larger crystals inside.
+// from and to say when, in units of length, the pen gets to the two ends of a stroke: cracks run on from one another.
+export function outline(count, big) {
+  const { nodes, edges } = cells(), strokes = [], gems = [], r = rng(8), start = [-.25, .75, .6];
+  const lift = q => { let p = q; for (let k = 0; k < 6; k++) { const b = bend(...p); p = unit(q[0] - b[0], q[1] - b[1], q[2] - b[2]); } const h = radius(...p) + .004; return { p: p.map(v => v * h), n: p }; };
+  const first = [...nodes.values()].reduce((a, b) => dot(b.q, start) > dot(a.q, start) ? b : a); first.d = 0;
+  const lines = edges.map(([a, b]) => { const A = nodes.get(a), B = nodes.get(b), l = Math.hypot(...minus(A.q, B.q)), N = Math.max(2, Math.ceil(l / .028)); return { A, B, l, dots: Array.from({ length: N + 1 }, (_, i) => lift(unit(...A.q.map((v, k) => mix(v, B.q[k], i / N))))), w: .15 + .85 * r() ** 1.6 }; });
+  for (let again = true; again;) { again = false; for (const { A, B, l } of lines) for (const [u, v] of [[A, B], [B, A]]) if (u.d + l < v.d - 1e-9) { v.d = u.d + l; again = true; } }
+  for (const { A, B, l, dots, w } of lines) strokes.push({ w, from: A.d, to: B.d, len: l, dots });
+  const total = Math.max(...lines.map(({ A, B, l }) => (A.d + B.d + l) / 2)), up = [0, 1, 0];
+  for (const side of [-1, 1]) crystals(side, count).map((c, i) => ({ ...c, i })).sort((a, b) => b.l * b.w - a.l * a.w).slice(0, big).forEach(c => {
+    const axis = cross(up, c.n), k = c.n[1], C = Math.cos(c.turn), Z = Math.sin(c.turn), late = r() * total * .5;
+    const put = ([x, y, z]) => { x *= c.w; y *= c.l + .025; z *= c.w; const v = [x * C + z * Z, y, z * C - x * Z], a = cross(axis, v), t = dot(axis, v) / (1 + k); return v.map((e, m) => c.p[m] - c.n[m] * .025 + e * k + a[m] + axis[m] * t); };
+    const rib = (q, h, i) => put([q * Math.cos(i / 6 * TAU), h, q * Math.sin(i / 6 * TAU)]), tip = put([.18, 1, .1]);
+    gems.push({ side, from: late, len: total * .45, foot: [0, 1, 2, 3, 4, 5].map(i => rib(.86, 0, i)), waist: [0, 1, 2, 3, 4, 5].map(i => rib(1, .68, i)), tip });
+  });
+  return { strokes, gems, total };
+}
