@@ -25,7 +25,7 @@ function onScroll() {
   night = mix(base, 1, menu.e);
   body.dataset.tone = trip.on || menu.e ? (night > .5 ? 'dark' : 'light') : now.dataset.tone;
   const paint = `rgb(${LIGHT.map((v, i) => Math.round(mix(v, DARK[i], night)))})`;
-  root.style.backgroundColor = paint; root.style.setProperty('--paint', paint); themeMeta.content = paint;
+  root.style.backgroundColor = paint; root.style.setProperty('--paint', paint); root.classList.remove('night'); themeMeta.content = paint;
   const here = trip.on ? scenes[stage] : now;
   for (const a of links) a.hash === `#${here.id}` ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current');
   for (const el of pins) {
@@ -53,7 +53,7 @@ function animate(ms, tick, done) {
   const step = now => {
     let t = clamp((now - t0) / ms); if (tick(t) === 'over') t = 1; wake();
     if (t < 1) { glide = requestAnimationFrame(step); return; }
-    glide = 0; done?.();
+    glide = 0; done?.(); mark();
   };
   glide = requestAnimationFrame(step);
 }
@@ -164,38 +164,70 @@ document.addEventListener('click', e => {
   toggleMenu(false); stage = nearest(); trip.on = false; trip.text = 1; go(i);
   scenes[i].tabIndex = -1; scenes[i].focus({ preventScroll: true });
 });
-history.scrollRestoration = 'auto';
+// The address always names the section on the screen, and after a reload the page opens on it. The browser does not restore
+// the position by itself: it kept one that no longer matched the address and jumped there late, in the middle of things.
+function mark() {
+  if (project.id || trip.on) return;
+  const hash = stage ? `#${scenes[stage].id}` : ''; if (location.hash !== hash) history.replaceState(history.state, '', hash || location.pathname + location.search);
+}
+history.scrollRestoration = 'manual';
+function land() {
+  const i = indexOf(location.hash); if (i < 0) return;
+  let y = -1; try { y = +(sessionStorage.getItem('y') ?? -1); } catch {}
+  const [a, b] = bounds(i); stage = i; scrollTo(0, y > a && y <= b ? y : a); onScroll();
+}
+land(); addEventListener('load', () => { if (!project.id && !glide && indexOf(location.hash) === stage && nearest() !== stage) land(); });
+addEventListener('pagehide', () => { try { sessionStorage.setItem('y', scrollY); } catch {} });
 
 // The list of projects and the pages that open from it. A page grows out of its card: the card's cut-corner outline
 // opens up to the whole screen. Over the page lies a copy of the banner, the veil. It starts exactly on the picture in the
 // card and ends exactly on the banner of the page, so neither the first nor the last frame changes anything.
 const workAt = scenes.findIndex(el => el.id === 'work'), rail = $('.rail'), pager = $('.turn');
 const caseOf = hash => $$('.case').find(el => `#${el.id}` === hash), cardOf = el => $(`.card[href="#${el.id}"]`), faceOf = el => $('.face', el);
-const GROW = { duration: 900, easing: 'cubic-bezier(.6, 0, .1, 1)', fill: 'both' };
+// cubic-bezier(x1, 0, x2, 1), the same curve as in CSS
+const bezier = (x1, x2) => x => { let a = 0, b = 1, t = x; for (let k = 0; k < 24; k++) { t = (a + b) / 2; if (3 * (1 - t) ** 2 * t * x1 + 3 * (1 - t) * t * t * x2 + t ** 3 < x) a = t; else b = t; } return t * t * (3 - 2 * t); };
+const SOFT = bezier(.6, .1), CURTAIN = bezier(.6, .2), EVEN = t => t;
 const octagon = ({ left: l, top: t, right: r, bottom: b }, c) => `polygon(${[[l + c, t], [r - c, t], [r, t + c], [r, b - c], [r - c, b], [l + c, b], [l, b - c], [l, t + c]].map(p => p.map(v => `${v.toFixed(1)}px`).join(' ')).join(', ')})`;
 const cutOf = () => clamp(innerWidth * .018, 14, 28); // the same as --cut in style.css
 const veils = new Map($$('.case').map(el => {
-  const veil = document.createElement('div'), img = faceOf(el).cloneNode(); veil.className = 'veil'; img.className = ''; img.decoding = 'sync'; veil.append(img); el.append(veil); return [el, veil];
+  const veil = document.createElement('div'), img = faceOf(el).cloneNode(); veil.className = 'veil'; img.className = ''; veil.append(img); el.append(veil); return [el, veil];
 }));
-const layers = el => [el, veils.get(el), veils.get(el).firstChild], still = el => { layers(el).forEach(x => x.getAnimations().forEach(a => a.cancel())); el.style.clipPath = ''; };
+// One loop moves the outline of the page, the veil and its picture together. Left to the browser, these run on different threads:
+// they drift apart on the way, and the switch back at the end shows as a blink.
+// A state: box of the page (left, top, right, bottom, cut), box of the veil, picture (x, y, scale), opacity of the veil, of the page.
+const motion = new Map();
+function place(el, v) {
+  const veil = veils.get(el), [l, t, r, b, c, vl, vt, vr, vb, x, y, k, haze, all] = v;
+  el.style.clipPath = octagon({ left: l, top: t, right: r, bottom: b }, c); el.style.opacity = all;
+  veil.style.clipPath = `inset(${vt}px ${el.clientWidth - vr}px ${innerHeight - vb}px ${vl}px)`; veil.style.opacity = haze; veil.firstChild.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
+}
+function move(el, from, to, ms, ease, done) {
+  cancelAnimationFrame(motion.get(el)?.raf); const m = { v: from, raf: 0 }; let t0 = 0; motion.set(el, m); place(el, from);
+  // The clock starts after the first frame is on the screen: opening a long page takes a moment
+  const step = now => {
+    t0 ||= now; const t = clamp((now - t0) / ms), e = ease(t); m.v = from.map((a, i) => mix(a, to[i], e)); place(el, m.v); wake();
+    if (t < 1) m.raf = requestAnimationFrame(step); else done();
+  };
+  m.raf = requestAnimationFrame(step);
+}
+function still(el) {
+  cancelAnimationFrame(motion.get(el)?.raf); motion.delete(el); const veil = veils.get(el);
+  for (const x of [el, veil]) { x.style.clipPath = ''; x.style.opacity = ''; } veil.firstChild.style.transform = '';
+}
 // Where a picture of 16:10 lies when it fills the box
 const fill = q => { const w = Math.max(q.width, q.height * 1.6); return { x: q.left + (q.width - w) / 2, y: q.top + (q.height - w / 1.6) / 2, w }; };
-function grow(el, back) {
-  const all = layers(el), moving = all.some(x => x.getAnimations().length), now = moving && [getComputedStyle(all[0]).clipPath, getComputedStyle(all[1]).clipPath, getComputedStyle(all[2]).transform];
-  still(el); el.classList.add('moving');
+function grow(el, back, done) {
+  const now = motion.get(el)?.v; el.classList.add('moving');
   const W = el.clientWidth, H = innerHeight, card = $('.shot', cardOf(el)), a = card.getBoundingClientRect(), h = $('.head', el).getBoundingClientRect();
   // Scrolled out of sight, the banner waits right above the screen and comes down from there
   const top = Math.max(h.top, -h.height), b = { left: h.left, right: h.right, width: h.width, height: h.height, top, bottom: top + h.height };
-  const from = fill($('img', card).getBoundingClientRect()), to = fill(b), cut = q => `inset(${q.top}px ${W - q.right}px ${H - q.bottom}px ${q.left}px)`;
-  all[2].style.width = `${to.w}px`;
-  const small = [octagon(a, cutOf()), cut(a), `translate(${from.x}px, ${from.y}px) scale(${from.w / to.w})`], full = [octagon({ left: 0, top: 0, right: W, bottom: H }, 0), cut(b), `translate(${to.x}px, ${to.y}px) scale(1)`];
-  const start = now || (back ? full : small), end = back ? small : full, time = back ? { ...GROW, duration: 700 } : GROW;
-  all[2].animate({ transform: [start[2], end[2]] }, time); all[1].animate({ clipPath: [start[1], end[1]] }, time);
-  // The outline of the card also stays on the page itself, so it can not show at full size for a frame when the animation is over
-  if (back) el.style.clipPath = small[0];
-  // On the way back the veil comes in over the soft edge of the banner
-  if (back && !moving) all[1].animate({ opacity: [0, 1] }, { duration: 160 });
-  return el.animate({ clipPath: [start[0], end[0]] }, time);
+  const from = fill($('img', card).getBoundingClientRect()), to = fill(b); veils.get(el).firstChild.style.width = `${to.w}px`;
+  const small = [a.left, a.top, a.right, a.bottom, cutOf(), a.left, a.top, a.right, a.bottom, from.x, from.y, from.w / to.w, 1, 1], full = [0, 0, W, H, 0, b.left, b.top, b.right, b.bottom, to.x, to.y, 1, 1, 1];
+  const but = (v, i, x) => v.map((q, k) => k === i ? x : q);
+  // At the end of the way out the veil fades and leaves the soft edge of the banner, at the end of the way back the page fades over the same picture in its card
+  if (!back) move(el, now ?? small, full, 900, SOFT, () => move(el, full, but(full, 12, 0), 250, EVEN, done));
+  else if (now) move(el, now, small, 700, SOFT, () => move(el, small, but(small, 13, 0), 120, EVEN, done));
+  else move(el, but(full, 12, 0), full, 100, EVEN, () => move(el, full, small, 700, SOFT, () => move(el, small, but(small, 13, 0), 120, EVEN, done)));
 }
 const seen = new IntersectionObserver(list => list.forEach(q => { if (q.isIntersecting) q.target.classList.add('in'); }), { rootMargin: '0px 0px -12% 0px' });
 $$('.intro, .show, .end').forEach(el => seen.observe(el));
@@ -210,6 +242,7 @@ function settle(el, card) {
   requestAnimationFrame(() => requestAnimationFrame(() => { if (!el.open) tidy(el); }));
   if (card) cardOf(el).focus({ preventScroll: true });
 }
+for (const img of $$('.shot img, .face, .veil img')) img.decoding = 'sync';
 function openCase(el, smooth = true) {
   if (project.id === el.id) return;
   if (!smooth) rail.scrollLeft = cardOf(el).parentNode.offsetLeft - rail.firstElementChild.offsetLeft;
@@ -217,9 +250,8 @@ function openCase(el, smooth = true) {
   $$('img', el).forEach(img => { img.loading = 'eager'; });
   project.id = el.id; project.leaving = false; if (!el.open) { tidy(el); el.showModal(); el.scrollTop = 0; } else if (!el.classList.contains('moving')) still(el); $('h2', el).focus({ preventScroll: true });
   themeMeta.content = getComputedStyle(el).backgroundColor;
-  const done = () => { if (project.id === el.id) { project.covers = true; still(el); el.classList.remove('moving'); } };
-  // At the end the veil fades and leaves the soft edge of the banner
-  if (!smooth || calm.matches) done(); else grow(el, false).onfinish = () => { if (project.id === el.id) veils.get(el).animate({ opacity: [1, 0] }, { duration: 250, fill: 'both' }).onfinish = done; };
+  const done = () => { project.covers = true; still(el); el.classList.remove('moving'); root.style.backgroundColor = getComputedStyle(el).backgroundColor; };
+  if (!smooth || calm.matches) done(); else grow(el, false, done);
 }
 function closeCase(smooth = true) {
   const el = project.id && document.getElementById(project.id); if (!el) return;
@@ -227,10 +259,10 @@ function closeCase(smooth = true) {
   if (calm.matches) { settle(el, smooth); return; }
   // Closed on the way to another section the page goes up like a curtain while the site flies there, back to the list it folds into its card
   if (!smooth) {
-    still(el); el.classList.remove('moving'); const W = el.clientWidth, H = innerHeight, c = cutOf(), edge = bottom => octagon({ left: 0, top: -H, right: W, bottom }, c);
-    el.style.clipPath = edge(-1); el.animate({ clipPath: [edge(H + c), edge(-1)] }, { duration: 900, easing: 'cubic-bezier(.6, 0, .2, 1)', fill: 'both' }).onfinish = () => { if (project.id !== el.id) settle(el); }; return;
+    still(el); el.classList.remove('moving'); const v = bottom => [0, -innerHeight, el.clientWidth, bottom, cutOf(), 0, 0, 0, 0, 0, 0, 1, 1, 1];
+    move(el, v(innerHeight + cutOf()), v(-1), 900, CURTAIN, () => settle(el)); return;
   }
-  grow(el, true).onfinish = () => { if (project.id !== el.id) settle(el, true); };
+  grow(el, true, () => settle(el, true));
 }
 // A second click while the page is leaving would go one more step back in the history
 function leaveCase() { if (!project.id || project.leaving) return; project.leaving = true; if (history.state?.project) history.back(); else { history.replaceState(null, '', '#work'); closeCase(); } }
@@ -269,7 +301,7 @@ addEventListener('scroll', () => {
   onScroll(); if (glide) return;
   clearTimeout(calmDown);
   calmDown = setTimeout(() => {
-    if (glide) return; stage = nearest();
+    if (glide) return; stage = nearest(); mark();
     if (typing() || finger.on) return;
     const [a, b] = bounds(stage); if (scrollY < a - 2 || scrollY > b + 2) slide(clamp(scrollY, a, b), 600);
   }, 180);
