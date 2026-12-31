@@ -641,14 +641,6 @@ html:not(.js) .case:target {
   color: var(--soft);
 }
 
-.aside {
-  margin: 28px auto 0;
-  max-width: 1400px;
-  padding: 0 var(--pad);
-  color: var(--soft);
-  font-size: 16px;
-}
-
 .wide img {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent);
   border-radius: 14px;
@@ -762,13 +754,13 @@ html:not(.js) .case:target {
     #fff;
 }
 
-[data-motion="type"] :is(.intro, .show, .aside) {
+[data-motion="type"] :is(.intro, .show) {
   max-width: none;
   padding: 0 8vw;
 }
 
 /* As wide as the screen height allows, so a picture fits on the screen together with its title */
-[data-motion="type"] :is(.show, .aside) {
+[data-motion="type"] .show {
   padding: 0 max(8vw, (100% - 112svh) / 2);
 }
 

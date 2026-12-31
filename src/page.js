@@ -22,7 +22,7 @@ const renderCase = p => `<dialog class="case" id="${escape(p.id)}" data-motion="
       <h2 id="${escape(p.id)}-title" tabindex="-1">${escape(p.title)}</h2>
       <div><p class="lead">${escape(p.text)}</p>${p.url ? `<a class="button" href="${escape(p.url)}" target="_blank" rel="noopener"><span>${escape(p.open ?? 'Open project')}</span>${stone(AWAY)}</a>` : ''}</div>
     </div>
-    ${p.shots.map(renderShot).join('\n    ')}${p.note ? `\n    <p class="aside">${escape(p.note)}</p>` : ''}
+    ${p.shots.map(renderShot).join('\n    ')}
     <p class="end"><a class="button" href="#contact"><span>Contact us</span>${stone(AHEAD)}</a></p>
   </dialog>`;
 
