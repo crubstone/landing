@@ -630,13 +630,47 @@ html:not(.js) .case:target {
   text-wrap: pretty;
 }
 
+.show h3 {
+  margin-bottom: .45em;
+  font-size: clamp(28px, 3.1vw, 50px);
+  line-height: 1.06;
+  text-wrap: balance;
+}
+
+.say p {
+  color: var(--soft);
+}
+
+.aside {
+  margin: 28px auto 0;
+  max-width: 1400px;
+  padding: 0 var(--pad);
+  color: var(--soft);
+  font-size: 16px;
+}
+
 .wide img {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent);
   border-radius: 14px;
 }
 
 .wide figcaption {
-  margin-top: 24px;
+  margin-bottom: clamp(18px, 3svh, 36px);
+}
+
+.grid > div {
+  display: grid;
+  grid-template-columns: 1.47fr 1fr;
+  gap: clamp(8px, 1.6vw, 24px);
+}
+
+.grid img {
+  height: 100%;
+  object-fit: cover;
+}
+
+.grid img:first-child {
+  grid-row: span 2;
 }
 
 .phones {
@@ -646,7 +680,7 @@ html:not(.js) .case:target {
   gap: 32px clamp(32px, 6vw, 110px);
 }
 
-.phones div {
+.phones > div {
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -654,14 +688,15 @@ html:not(.js) .case:target {
 }
 
 .phones img {
-  width: min(47%, 320px);
-  border: clamp(5px, .7vw, 10px) solid #0a0a0b;
-  border-radius: clamp(24px, 3vw, 46px);
+  width: min(47%, 380px, 35svh);
+  /* The corners and the frame of an iPhone 15 Pro: 55 of 393 points on the screen, 17% of the body */
+  border: clamp(6px, min(.75vw, 1.3svh), 13px) solid #0a0a0b;
+  border-radius: 17% / 8.2%;
   background: #0a0a0b;
 }
 
 .phones img + img {
-  margin-top: clamp(24px, 5vw, 80px);
+  margin-top: clamp(20px, 5svh, 56px);
 }
 
 .end {
@@ -727,9 +762,31 @@ html:not(.js) .case:target {
     #fff;
 }
 
-[data-motion="type"] :is(.intro, .show) {
+[data-motion="type"] :is(.intro, .show, .aside) {
   max-width: none;
   padding: 0 8vw;
+}
+
+/* As wide as the screen height allows, so a picture fits on the screen together with its title */
+[data-motion="type"] :is(.show, .aside) {
+  padding: 0 max(8vw, (100% - 112svh) / 2);
+}
+
+[data-motion="type"] .phones {
+  grid-template-columns: 1fr 2.1fr;
+  column-gap: clamp(24px, 4svh, 56px);
+}
+
+[data-motion="type"] .show h3 {
+  font-size: clamp(26px, min(3.1vw, 4.8svh), 50px);
+}
+
+[data-motion="type"] .say p {
+  font-size: clamp(17px, min(1.9vw, 2.5svh), 26px);
+}
+
+[data-motion="type"] .wide .art {
+  width: clamp(110px, min(17vw, 18svh), 220px);
 }
 
 [data-motion="type"] .intro {
@@ -743,9 +800,8 @@ html:not(.js) .case:target {
   max-width: none;
 }
 
-[data-motion="type"] figcaption span {
-  display: block;
-  max-width: 34ch;
+[data-motion="type"] .say {
+  max-width: 52ch;
 }
 
 .art {
@@ -856,7 +912,7 @@ html:not(.js) .case:target {
 
   .js [data-motion="type"] :is(.intro > *, .show > *) {
     --wipe: -2%;
-    clip-path: inset(-2% var(--wipe) -2% 0);
+    clip-path: inset(-2% var(--wipe) -2% -2%);
   }
 
   .js [data-motion="type"] .intro h2 {
@@ -1282,6 +1338,24 @@ address span {
   .intro,
   .phones {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  [data-motion="type"] .phones {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .grid > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .grid img:first-child {
+    grid-row: auto;
+  }
+
+  [data-motion="type"] .wide figcaption {
+    flex-direction: column;
+    align-items: flex-start;
   }
 
   .contact>div {

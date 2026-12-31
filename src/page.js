@@ -9,12 +9,12 @@ const cover = (p, cls = '') => image({ src: p.cover, w: 1280, h: 800 }, cls).rep
 // Every button carries a blue stone, the one from the letter o in the logo
 const stone = d => `<i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg></i>`;
 const AHEAD = 'M5 12h14M13 6l6 6-6 6', AWAY = 'M7 17 17 7M8.500 7H17v8.500', BACK = 'M19 12H5M11 6l-6 6 6 6';
-const note = s => `<figcaption>${s.art ? ART[s.art] : ''}<span>${escape(s.text)}</span></figcaption>`;
+const note = s => `<figcaption>${s.art ? ART[s.art] : ''}<div class="say">${s.title ? `<h3>${escape(s.title)}</h3>` : ''}<p>${escape(s.text)}</p></div></figcaption>`;
 
 const renderCard = p => `<li><a class="card" href="#${escape(p.id)}" aria-haspopup="dialog"><span class="shot">${cover(p)}</span><span class="kind"><span class="sr">${escape(p.name)}, </span>${escape(p.kind)}</span></a></li>`;
 const renderShot = s => s.phones
   ? `<figure class="show phones">${note(s)}<div>${s.phones.map(p => image(p)).join('')}</div></figure>`
-  : `<figure class="show wide"><div>${image(s)}</div>${note(s)}</figure>`;
+  : `<figure class="show wide${s.grid ? ' grid' : ''}">${note(s)}<div>${(s.grid ?? [s]).map(i => image(i)).join('')}</div></figure>`;
 const renderCase = p => `<dialog class="case" id="${escape(p.id)}" data-motion="${escape(p.motion)}" aria-labelledby="${escape(p.id)}-title" style="${Object.entries(p.colors).map(([k, v]) => `--${k}:${escape(v)}`).join(';')}">
     <button type="button" class="button back">${stone(BACK)}<span>All work</span></button>
     <div class="head">${cover(p, 'face')}</div>
@@ -22,8 +22,8 @@ const renderCase = p => `<dialog class="case" id="${escape(p.id)}" data-motion="
       <h2 id="${escape(p.id)}-title" tabindex="-1">${escape(p.title)}</h2>
       <div><p class="lead">${escape(p.text)}</p>${p.url ? `<a class="button" href="${escape(p.url)}" target="_blank" rel="noopener"><span>${escape(p.open ?? 'Open project')}</span>${stone(AWAY)}</a>` : ''}</div>
     </div>
-    ${p.shots.map(renderShot).join('\n    ')}
-    <p class="end"><a class="button" href="#contact"><span>Share your idea with us</span>${stone(AHEAD)}</a></p>
+    ${p.shots.map(renderShot).join('\n    ')}${p.note ? `\n    <p class="aside">${escape(p.note)}</p>` : ''}
+    <p class="end"><a class="button" href="#contact"><span>Contact us</span>${stone(AHEAD)}</a></p>
   </dialog>`;
 
 export function renderPage(template, { contact, projects = PROJECTS }) {
@@ -41,7 +41,7 @@ export function renderPage(template, { contact, projects = PROJECTS }) {
       inLanguage: 'en', publisher: { '@id': 'https://crubstone.com/#org' },
     }, {
       '@type': 'WebApplication', '@id': 'https://crubstone.com/#scribo', name: 'Scribo', url: 'https://scribo.pp.ua/',
-      description: 'A blogging platform with posts, comments and real-time messages.', applicationCategory: 'SocialNetworkingApplication',
+      description: 'A blogging platform with posts, comments, real-time messages and an admin panel.', applicationCategory: 'SocialNetworkingApplication',
       creator: { '@id': 'https://crubstone.com/#org' }, publisher: { '@id': 'https://crubstone.com/#org' },
     }],
   };
