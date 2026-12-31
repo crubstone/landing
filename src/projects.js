@@ -5,7 +5,6 @@
 //   shots   { src, w, h, title, text } for a wide picture, { phones: [{ src, w, h }], title, text } for phone screens,
 //           { grid: [{ src, w, h }], title, text } for a big picture and two smaller ones beside it,
 //           title: what we built, text: how it works; art: a drawing from src/art.js beside the text
-//   note    a small line under the last picture
 export const PROJECTS = [
   {
     id: 'scribo', name: 'Scribo', kind: 'Blogging platform', cover: '/img/scribo-cover.svg', motion: 'type',
@@ -26,6 +25,5 @@ export const PROJECTS = [
       { art: 'log', src: '/img/scribo-logs.jpg', w: 2000, h: 1383, title: 'You always know what happened', text: 'The log shows who did what and when, and marks too many sign-in attempts.' },
       { art: 'disk', src: '/img/scribo-backups.jpg', w: 2000, h: 1385, title: 'A fresh copy every day', text: 'Backups run on a schedule. An administrator can also make one by hand, download it or restore the site from the same page.' },
     ],
-    note: 'The people and posts in the pictures are made up. Video: Big Buck Bunny, © Blender Foundation, CC BY 3.0.',
   },
 ];
