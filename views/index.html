@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Crubstone: any idea, built</title>
   <meta name="description" content="Crubstone is a small team that turns any idea into a working product: a website, a bot, an app or something new.">
-  <link rel="canonical" href="https://www.crubstone.com/">
+  <link rel="canonical" href="https://crubstone.com/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Crubstone">
   <meta property="og:title" content="Crubstone: any idea, built">
   <meta property="og:description" content="Crubstone is a small team that turns any idea into a working product: a website, a bot, an app or something new.">
-  <meta property="og:url" content="https://www.crubstone.com/">
+  <meta property="og:url" content="https://crubstone.com/">
   <meta property="og:locale" content="en_US">
-  <meta property="og:image" content="https://www.crubstone.com/img/og.jpg">
+  <meta property="og:image" content="https://crubstone.com/img/og.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Dark stone split by a seam of blue crystals">
@@ -57,7 +57,10 @@
     <section class="hero" id="home" data-scene="hero" data-tone="light">
       <div data-fade>
         <h1><span><i>IT solutions,</i></span> <span><i>solid as stone</i></span></h1>
-        <p class="lead">Bring us any idea. We turn it into a working product and support it after launch.</p>
+        <div class="offer">
+          <p class="lead">Bring us any idea. We turn it into a working product and support it after launch.</p>
+          <a class="button" href="#contact"><span>Share your idea with us</span><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></i></a>
+        </div>
       </div>
     </section>
 
@@ -75,40 +78,29 @@
           <p class="lead">These are just examples. If your idea isn’t here, we’ll build it anyway.</p>
           <ul>
             <li>Web applications</li>
-            <li>Parsers</li>
-            <li>Telegram bots</li>
             <li>Mobile apps</li>
-            <li>Automation</li>
+            <li>Telegram bots</li>
+            <li>AI assistants</li>
+            <li>Business automation</li>
+            <li>Integrations</li>
             <li><a href="#contact">Your idea</a></li>
           </ul>
         </div>
       </div>
     </section>
 
-    <section class="work" id="work" data-scene="work" data-tone="dark">
+    <section class="work{{MANY}}" id="work" data-scene="work" data-tone="dark">
       <div class="stage" data-fade>
-        <div class="list">
-          <h2 tabindex="-1">Our work</h2>
-          <ul>
-            <li>
-              <button type="button" data-open="scribo" aria-controls="case-scribo" aria-expanded="false">
-                <img src="/img/scribo.png" width="1280" height="640" alt="" decoding="async">
-                <span class="title">Scribo</span>
-                <span class="kind">Blogging platform</span>
-                <span class="more">View project</span>
-              </button>
-            </li>
-          </ul>
+        <div class="top">
+          <h2>Our work</h2>
+          <p class="turn" hidden>
+            <button type="button" aria-label="Previous projects"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button>
+            <button type="button" aria-label="Next projects"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+          </p>
         </div>
-        <article class="case" id="case-scribo" aria-labelledby="scribo-title" inert>
-          <a class="shot" href="https://scribo.pp.ua/" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true"><img src="/img/scribo.png" width="1280" height="640" alt="" decoding="async"></a>
-          <div class="about">
-            <button type="button" class="back">All work</button>
-            <h3 id="scribo-title" tabindex="-1">Scribo</h3>
-            <p class="lead">A blogging platform we designed, built and run. People write posts, talk in the comments and message each other in real time.</p>
-            <p class="links"><a href="https://scribo.pp.ua/" target="_blank" rel="noopener">Open Scribo</a> <a href="https://github.com/scribo-blog-org" target="_blank" rel="noopener">See the code</a></p>
-          </div>
-        </article>
+        <ul class="rail">
+          {{CARDS}}
+        </ul>
       </div>
     </section>
 
@@ -122,7 +114,7 @@
           </div>
           <label class="field"><textarea name="about" rows="1" placeholder=" " maxlength="4000" required aria-describedby="note"></textarea><span>What do you want to build?</span></label>
           <label class="trap" aria-hidden="true">Website<input name="website" type="text" tabindex="-1" autocomplete="off"></label>
-          <div class="go"><button type="submit">Send message</button><p id="note" role="status"></p></div>
+          <div class="go"><button type="submit" class="button"><span>Send message</span><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></i></button><p id="note" role="status"></p></div>
         </form>
       </div>
       <footer class="foot">
@@ -135,5 +127,7 @@
       </footer>
     </section>
   </main>
+
+  {{CASES}}
 </body>
 </html>

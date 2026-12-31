@@ -68,3 +68,23 @@ test('страница получает контакты из настроек, 
     assert.equal((await fetch(`${base}/en/`, { redirect: 'manual' })).status, 301);
   });
 });
+test('все адреса сайта ведут на crubstone.com без www, Scribo указан как продукт Crubstone', async () => {
+  await run({}, deps(), async ({ base }) => {
+    const [page, map, robots] = await Promise.all(['/', '/sitemap.xml', '/robots.txt'].map(async p => (await fetch(base + p)).text()));
+    for (const text of [page, map, robots]) assert.ok(!text.includes('www.crubstone.com'));
+    assert.ok(page.includes('<link rel="canonical" href="https://crubstone.com/">'));
+    assert.ok(map.includes('<loc>https://crubstone.com/</loc>'));
+    const graph = JSON.parse(page.match(/ld\+json">([\s\S]*?)<\/script>/)[1])['@graph'];
+    const org = graph.find(x => x['@type'] === 'ProfessionalService'), scribo = graph.find(x => x.name === 'Scribo');
+    assert.equal(scribo.publisher['@id'], org['@id']);
+  });
+});
+test('у каждой работы есть карточка и своя страница, на сайте только настоящие проекты', async () => {
+  await run({}, deps(), async ({ base }) => {
+    const html = await (await fetch(base)).text();
+    const cards = [...html.matchAll(/class="card" href="#([\w-]+)"/g)].map(m => m[1]), pages = [...html.matchAll(/<dialog class="case" id="([\w-]+)"/g)].map(m => m[1]);
+    assert.deepEqual(cards, ['scribo']); assert.deepEqual(pages, cards);
+    assert.ok(!html.includes('mock')); assert.ok(!/see the code/i.test(html));
+    for (const [, src] of html.matchAll(/<img[^>]* src="(\/[^"]+)"/g)) assert.equal((await fetch(base + src)).status, 200, src);
+  });
+});
