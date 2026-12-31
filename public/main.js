@@ -60,7 +60,7 @@ function animate(ms, tick, done) {
 function slide(to, ms = STEP) {
   if (calm.matches) { scrollTo(0, to); return; }
   const from = scrollY; if (Math.abs(to - from) < 1) return;
-  animate(ms, t => { scrollTo(0, mix(from, to, wave(t))); onScroll(); }, tidy);
+  animate(ms, t => { scrollTo(0, mix(from, to, wave(t))); onScroll(); });
 }
 function go(i, end = false) {
   i = clamp(i, 0, scenes.length - 1); const far = Math.abs(i - stage) > 1, [a, b] = bounds(i), to = end ? b : a;
@@ -71,7 +71,7 @@ function go(i, end = false) {
     trip.e = wave(t); trip.text = t < .3 ? 1 - t / .3 : clamp((t - .55) / .4);
     if (!moved && t >= .3) { moved = true; scrollTo(0, to); }
     onScroll();
-  }, () => { trip.on = false; trip.text = 1; onScroll(); tidy(); });
+  }, () => { trip.on = false; trip.text = 1; onScroll(); });
 }
 function step(dir) {
   if (glide) return;
@@ -79,8 +79,10 @@ function step(dir) {
   go(i, dir < 0);
 }
 
+const project = { id: null, covers: false, leaving: false };
 const wheel = { t: 0, dir: 0, sum: 0, soft: 0, floor: 0, spent: false, inner: false };
 addEventListener('wheel', e => {
+  if (project.id) return;
   if (menu.on) { e.preventDefault(); return; }
   if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
   e.preventDefault();
@@ -109,15 +111,19 @@ function roll(v) {
   finger.rolling = true;
 }
 addEventListener('touchstart', e => {
+  if (project.id) { finger.on = false; return; }
   if (finger.rolling) { cancelAnimationFrame(glide); glide = 0; finger.rolling = false; }
   finger.on = e.touches.length === 1 && !typing() && (visualViewport?.scale ?? 1) < 1.01;
-  Object.assign(finger, { y0: e.touches[0].clientY, y: e.touches[0].clientY, t: e.timeStamp, v: 0, mode: glide ? 'done' : '' });
+  Object.assign(finger, { x0: e.touches[0].clientX, rail: e.target.closest?.('.rail'), y0: e.touches[0].clientY, y: e.touches[0].clientY, t: e.timeStamp, v: 0, mode: glide ? 'done' : '' });
 }, { passive: true });
 addEventListener('touchmove', e => {
+  if (project.id) return;
   if (menu.on) { if (e.cancelable) e.preventDefault(); return; }
   if (!finger.on || e.touches.length > 1) { finger.on = false; return; }
   const y = e.touches[0].clientY, d = finger.y - y, all = finger.y0 - y, dir = Math.sign(all);
   if (!finger.mode) {
+    // Sideways over the list of projects the finger moves the list, not the page
+    if (finger.rail && Math.abs(e.touches[0].clientX - finger.x0) > Math.abs(all)) { finger.on = false; return; }
     if (dir < 0 && stage === 0 && scrollY < 1) { finger.on = false; return; }
     // Claim the gesture on its very first move, or the browser starts a scroll of its own alongside ours.
     if (e.cancelable) e.preventDefault();
@@ -138,6 +144,7 @@ addEventListener('touchend', e => {
 }, { passive: true });
 
 addEventListener('keydown', e => {
+  if (project.id) return;
   if (menu.on) { if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End'].includes(e.key) || (e.key === ' ' && !e.target.closest?.('a, button'))) e.preventDefault(); return; }
   if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select')) return;
   if (e.key === ' ' && e.target.closest?.('a, button')) return;
@@ -158,51 +165,101 @@ document.addEventListener('click', e => {
   scenes[i].tabIndex = -1; scenes[i].focus({ preventScroll: true });
 });
 history.scrollRestoration = 'auto';
-addEventListener('popstate', e => {
-  if (e.state?.project) { go(workAt); openCase(e.state.project); return; }
-  closeCase(); go(Math.max(0, indexOf(location.hash)));
-});
 
-const workAt = scenes.findIndex(el => el.id === 'work'), work = scenes[workAt];
-const project = { id: null };
-const GROW = { duration: 750, easing: 'cubic-bezier(.3, 0, .1, 1)' };
-const parts = id => ({ card: $(`#case-${id}`), row: $(`[data-open="${id}"]`, work) });
-function grow({ card, row }, back) {
-  if (calm.matches) return;
-  const shot = $('.shot', card), now = getComputedStyle(shot).transform;
-  shot.getAnimations().forEach(a => a.cancel());
-  const a = $('img', row).getBoundingClientRect(), b = shot.getBoundingClientRect();
-  const small = `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width}, ${a.height / b.height})`, start = now === 'none' ? (back ? 'none' : small) : now;
-  shot.animate({ transform: [start, back ? small : 'none'] }, back ? { ...GROW, duration: 550 } : GROW);
+// The list of projects and the pages that open from it. A page grows out of its card: the card's cut-corner outline
+// opens up to the whole screen. Over the page lies a copy of the banner, the veil. It starts exactly on the picture in the
+// card and ends exactly on the banner of the page, so neither the first nor the last frame changes anything.
+const workAt = scenes.findIndex(el => el.id === 'work'), rail = $('.rail'), pager = $('.turn');
+const caseOf = hash => $$('.case').find(el => `#${el.id}` === hash), cardOf = el => $(`.card[href="#${el.id}"]`), faceOf = el => $('.face', el);
+const GROW = { duration: 900, easing: 'cubic-bezier(.6, 0, .1, 1)', fill: 'both' };
+const octagon = ({ left: l, top: t, right: r, bottom: b }, c) => `polygon(${[[l + c, t], [r - c, t], [r, t + c], [r, b - c], [r - c, b], [l + c, b], [l, b - c], [l, t + c]].map(p => p.map(v => `${v.toFixed(1)}px`).join(' ')).join(', ')})`;
+const cutOf = () => clamp(innerWidth * .018, 14, 28); // the same as --cut in style.css
+const veils = new Map($$('.case').map(el => {
+  const veil = document.createElement('div'), img = faceOf(el).cloneNode(); veil.className = 'veil'; img.className = ''; img.decoding = 'sync'; veil.append(img); el.append(veil); return [el, veil];
+}));
+const layers = el => [el, veils.get(el), veils.get(el).firstChild], still = el => { layers(el).forEach(x => x.getAnimations().forEach(a => a.cancel())); el.style.clipPath = ''; };
+// Where a picture of 16:10 lies when it fills the box
+const fill = q => { const w = Math.max(q.width, q.height * 1.6); return { x: q.left + (q.width - w) / 2, y: q.top + (q.height - w / 1.6) / 2, w }; };
+function grow(el, back) {
+  const all = layers(el), moving = all.some(x => x.getAnimations().length), now = moving && [getComputedStyle(all[0]).clipPath, getComputedStyle(all[1]).clipPath, getComputedStyle(all[2]).transform];
+  still(el); el.classList.add('moving');
+  const W = el.clientWidth, H = innerHeight, card = $('.shot', cardOf(el)), a = card.getBoundingClientRect(), h = $('.head', el).getBoundingClientRect();
+  // Scrolled out of sight, the banner waits right above the screen and comes down from there
+  const top = Math.max(h.top, -h.height), b = { left: h.left, right: h.right, width: h.width, height: h.height, top, bottom: top + h.height };
+  const from = fill($('img', card).getBoundingClientRect()), to = fill(b), cut = q => `inset(${q.top}px ${W - q.right}px ${H - q.bottom}px ${q.left}px)`;
+  all[2].style.width = `${to.w}px`;
+  const small = [octagon(a, cutOf()), cut(a), `translate(${from.x}px, ${from.y}px) scale(${from.w / to.w})`], full = [octagon({ left: 0, top: 0, right: W, bottom: H }, 0), cut(b), `translate(${to.x}px, ${to.y}px) scale(1)`];
+  const start = now || (back ? full : small), end = back ? small : full, time = back ? { ...GROW, duration: 700 } : GROW;
+  all[2].animate({ transform: [start[2], end[2]] }, time); all[1].animate({ clipPath: [start[1], end[1]] }, time);
+  // The outline of the card also stays on the page itself, so it can not show at full size for a frame when the animation is over
+  if (back) el.style.clipPath = small[0];
+  // On the way back the veil comes in over the soft edge of the banner
+  if (back && !moving) all[1].animate({ opacity: [0, 1] }, { duration: 160 });
+  return el.animate({ clipPath: [start[0], end[0]] }, time);
 }
-function openCase(id) {
-  const p = parts(id); if (!p.card || project.id === id) return;
+const seen = new IntersectionObserver(list => list.forEach(q => { if (q.isIntersecting) q.target.classList.add('in'); }), { rootMargin: '0px 0px -12% 0px' });
+$$('.intro, .show, .end').forEach(el => seen.observe(el));
+function tidy(el) { still(el); el.classList.remove('moving', 'down'); $$('.in', el).forEach(q => q.classList.remove('in')); }
+function settle(el, card) {
+  // A closing dialog hands the focus back to the card. On the way to another section that must not pull the page to the list.
+  const at = document.activeElement, held = el.contains(at) || at === document.body ? scenes[stage] : at;
+  project.covers = false; project.closing = true; if (el.open) el.close(); el.scrollTop = 0;
+  if (!card) { held.tabIndex < 0 && (held.tabIndex = -1); held.focus({ preventScroll: true }); }
+  project.closing = false;
+  // Only a page that is already off the screen drops its outline
+  requestAnimationFrame(() => requestAnimationFrame(() => { if (!el.open) tidy(el); }));
+  if (card) cardOf(el).focus({ preventScroll: true });
+}
+function openCase(el, smooth = true) {
+  if (project.id === el.id) return;
+  if (!smooth) rail.scrollLeft = cardOf(el).parentNode.offsetLeft - rail.firstElementChild.offsetLeft;
   if (project.id) closeCase(false);
-  project.id = id; grow(p, false); wake();
-  p.card.classList.add('open'); p.card.inert = false; work.classList.add('opened');
-  p.row.setAttribute('aria-expanded', 'true'); $('.list', work).inert = true;
-  $('h3', p.card).focus({ preventScroll: true });
+  $$('img', el).forEach(img => { img.loading = 'eager'; });
+  project.id = el.id; project.leaving = false; if (!el.open) { tidy(el); el.showModal(); el.scrollTop = 0; } else if (!el.classList.contains('moving')) still(el); $('h2', el).focus({ preventScroll: true });
+  themeMeta.content = getComputedStyle(el).backgroundColor;
+  const done = () => { if (project.id === el.id) { project.covers = true; still(el); el.classList.remove('moving'); } };
+  // At the end the veil fades and leaves the soft edge of the banner
+  if (!smooth || calm.matches) done(); else grow(el, false).onfinish = () => { if (project.id === el.id) veils.get(el).animate({ opacity: [1, 0] }, { duration: 250, fill: 'both' }).onfinish = done; };
 }
 function closeCase(smooth = true) {
-  if (!project.id) return;
-  const p = parts(project.id); project.id = null; if (smooth) grow(p, true); wake();
-  p.card.classList.remove('open'); work.classList.remove('opened'); $('.list', work).inert = false;
-  p.row.setAttribute('aria-expanded', 'false');
-  p.card.inert = true;
-  if (smooth) requestAnimationFrame(() => { if (!project.id && stage === workAt) p.row.focus({ preventScroll: true }); });
+  const el = project.id && document.getElementById(project.id); if (!el) return;
+  project.id = null; project.covers = false; project.leaving = false; onScroll(); wake();
+  if (calm.matches) { settle(el, smooth); return; }
+  // Closed on the way to another section the page goes up like a curtain while the site flies there, back to the list it folds into its card
+  if (!smooth) {
+    still(el); el.classList.remove('moving'); const W = el.clientWidth, H = innerHeight, c = cutOf(), edge = bottom => octagon({ left: 0, top: -H, right: W, bottom }, c);
+    el.style.clipPath = edge(-1); el.animate({ clipPath: [edge(H + c), edge(-1)] }, { duration: 900, easing: 'cubic-bezier(.6, 0, .2, 1)', fill: 'both' }).onfinish = () => { if (project.id !== el.id) settle(el); }; return;
+  }
+  grow(el, true).onfinish = () => { if (project.id !== el.id) settle(el, true); };
 }
-function tidy() {
-  if (!project.id || stage === workAt) return;
-  closeCase(false); if (history.state?.project) history.replaceState(null, '', location.href);
-}
-function leaveCase() { if (history.state?.project) history.back(); else closeCase(); }
-work.addEventListener('click', e => {
-  const row = e.target.closest('[data-open]');
-  if (row) { history.replaceState(null, '', '#work'); history.pushState({ project: row.dataset.open }, '', '#work'); openCase(row.dataset.open); }
-  else if (e.target.closest('.back')) leaveCase();
+// A second click while the page is leaving would go one more step back in the history
+function leaveCase() { if (!project.id || project.leaving) return; project.leaving = true; if (history.state?.project) history.back(); else { history.replaceState(null, '', '#work'); closeCase(); } }
+function enterCase(el, smooth) { history.replaceState(null, '', '#work'); history.pushState({ project: el.id }, '', `#${el.id}`); openCase(el, smooth); }
+rail.addEventListener('click', e => {
+  const card = e.target.closest('.card'); if (!card || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  e.preventDefault(); if (!glide) enterCase(caseOf(card.hash));
 });
-addEventListener('keydown', e => { if (e.key === 'Escape' && project.id && stage === workAt) leaveCase(); });
+for (const el of $$('.case')) {
+  let was = 0;
+  el.addEventListener('scroll', () => { const y = el.scrollTop, end = el.scrollHeight - el.clientHeight - 40; if (Math.abs(y - was) < 6) return; el.classList.toggle('down', y > was && y > 80 && y < end); was = y; }, { passive: true });
+  el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); leaveCase(); } });
+  el.addEventListener('cancel', e => { e.preventDefault(); leaveCase(); });
+  el.addEventListener('close', () => { if (!el.open && project.id === el.id) { project.id = null; settle(el, true); onScroll(); wake(); } });
+  el.addEventListener('click', e => { if (e.target.closest('.back')) leaveCase(); else if (e.target.closest('a[href^="#"]')) closeCase(false); });
+}
+addEventListener('popstate', () => {
+  const el = caseOf(location.hash); if (el) { if (stage !== workAt) go(workAt); openCase(el); return; }
+  const to = Math.max(0, indexOf(location.hash)); closeCase(to === workAt); go(to);
+});
+{ const el = caseOf(location.hash); if (el) { scrollTo(0, scenes[workAt].offsetTop); stage = workAt; enterCase(el, false); } }
+const [prev, next] = $$('button', pager);
+function railEnds() { const max = rail.scrollWidth - rail.clientWidth; pager.hidden = max < 8; prev.disabled = rail.scrollLeft < 8; next.disabled = rail.scrollLeft > max - 8; }
+const shift = dir => rail.scrollBy({ left: dir * $('li', rail).offsetWidth * 1.05, behavior: calm.matches ? 'auto' : 'smooth' });
+prev.addEventListener('click', () => shift(-1)); next.addEventListener('click', () => shift(1));
+rail.addEventListener('scroll', () => { railEnds(); wake(); }, { passive: true }); new ResizeObserver(railEnds).observe(rail);
+
 addEventListener('focusin', e => {
+  if (project.closing) return;
   const i = scenes.findIndex(el => el !== e.target && el.contains(e.target));
   if (i >= 0 && i !== stage && !touchOnly.matches) go(i);
 });
@@ -213,7 +270,7 @@ addEventListener('scroll', () => {
   clearTimeout(calmDown);
   calmDown = setTimeout(() => {
     if (glide) return; stage = nearest();
-    tidy(); if (typing() || finger.on) return;
+    if (typing() || finger.on) return;
     const [a, b] = bounds(stage); if (scrollY < a - 2 || scrollY > b + 2) slide(clamp(scrollY, a, b), 600);
   }, 180);
 }, { passive: true });
@@ -400,13 +457,13 @@ const one = (p, o = .012) => ({ l: p, r: p, o, b: 0, k: 0 }), two = (l, r, b = 1
 const wideSet = {
   hero: [one([.43, .0, 1.38, .14, -.32, .10], .062)], split: [two([-.36, -.02, .98, .14, -1.22, .12], [.36, -.02, .98, .14, 1.22, -.12])],
   services: [two([-.50, 0, 1.92, .12, -1.62, -.35], [1.75, .5, 1.3, .3, 1.9, -.4], .7, 1)],
-  work: [two([-1.7, -.5, 1.3, .3, -1.9, .4], [.60, 0, 1.55, .12, 1.45, .3], .5), two([-.16, -.74, .74, .30, -.95, -.5], [.93, .62, .82, .25, .95, .35], .8)],
+  work: [two([-1.7, -.5, 1.3, .3, -1.9, .4], [.60, 0, 1.55, .12, 1.45, .3], .5), two([-.30, -.92, .80, .30, -.95, -.5], [.80, .66, 1.05, .25, .95, .35], .8)],
   contact: [one([.56, .04, 1.06, .12, -.40, -.08], .03)],
 };
 const tallSet = {
   hero: [one([0, .36, .84, .14, -.32, .10], .055)], split: [two([-.47, .02, .43, .14, -1.25, .12], [.47, .02, .43, .14, 1.25, -.12], .5)],
   services: [two([0, .60, .80, .12, -1.62, -.35], [2.6, .6, .7, .3, 1.9, -.4], .4, 1)],
-  work: [two([-2.6, .6, .7, .3, -1.9, .4], [0, .52, .80, .12, 1.45, .3], .4), two([-.95, .30, .42, .2, -.8, -.3], [.80, .72, .42, .2, .85, .3], .6)],
+  work: [0, 1].map(() => two([-2.6, .6, .7, .3, -1.9, .4], [0, .52, .80, .12, 1.45, .3], .4)),
   contact: [one([0, .54, .58, .12, -.40, -.08], .03)],
 };
 function measure() { W = innerWidth; H = stone.clientHeight || innerHeight; portrait = W / H < .95; hw = HH * W / H; }
@@ -416,7 +473,7 @@ function poseOf(kind, i = 0) {
 }
 // Poses are drawn by eye, so every one is fitted to the text really on screen. The canvas is as tall as the
 // window without the phone's browser bars, the text is laid out for the window with them.
-const REACH = 1.1, SIDE = .94, TEXT = { hero: '.hero>[data-fade]', split: '.stage', services: '.stage>div', work: '.list', contact: '.contact>div' };
+const REACH = 1.1, SIDE = .94, TEXT = { hero: '.hero>[data-fade]', split: '.stage', services: '.stage>div', work: '.stage', contact: '.contact>div' };
 function words(el, top) {
   const box = { l: 1e9, r: -1e9, t: 1e9, b: -1e9 }, range = document.createRange(), walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   const add = q => { if (q.width && q.right > 0) { box.l = Math.min(box.l, q.left); box.r = Math.max(box.r, q.right); } };
@@ -429,7 +486,10 @@ function fitPose(pose, el, kind) {
   const gap = Math.max(16, innerHeight * .028), px = p => ({ x: (p[0] + 1) * W / 2, y: (1 - p[1]) * H / 2, r: p[2] * unit * REACH });
   const put = (p, { x, y, r }) => p.map((v, i) => i === 0 ? x / W * 2 - 1 : i === 1 ? 1 - y / H * 2 : i === 2 ? r / unit / REACH : v);
   const l = px(pose.l), r = px(pose.r), out = { ...pose };
-  if (kind === 'split') {
+  if (kind === 'work' && !portrait) {
+    // One project leaves room for the stone beside it, over several the halves look out from behind the cards
+    if (!el.classList.contains('many')) r.x = Math.max(r.x, $('.card', el).getBoundingClientRect().right + gap * 1.5 + r.r * SIDE);
+  } else if (kind === 'split') {
     const a = $('h2', el).getBoundingClientRect().bottom - top + gap, b = $('.lead', el).getBoundingClientRect().top - top - gap;
     for (const s of [l, r]) { s.r = Math.min(s.r, (b - a) / 2); s.y = clamp(s.y, a + s.r, b - s.r); }
   } else {
@@ -667,7 +727,7 @@ async function start() {
       mesh.setColorAt(i, tone.set(rock ? [0x23272f, 0x343a44, 0x4a505b][Math.floor(r() * 3)] : [0x0f46d8, 0x2a6cff, 0x7fb2ff][Math.floor(r() * 3)]));
       return {
         at: early ? (strike.hi - y) / (strike.hi - strike.lo) * SWEEP : BURST + .05 * r(), wide: size * (rock ? 1.45 : 1), thin: rock ? .6 + .4 * r() : 1, long: size * (rock ? 2 + 1.2 * r() : 3 + 2.6 * r()), spring: .22 + .22 * r(), live: false, still: (r(), r(), false), // two numbers skipped: they keep the scatter as it was picked
-       
+
         p: new T.Vector3(x, y, z), v: new T.Vector3(way * (.12 + 1.15 * r() ** 1.4) * push, (.2 + 2.2 * r() ** 1.4) * push, (.1 + .5 * r()) * push),
         q: new T.Quaternion().setFromEuler(new T.Euler(r() * TAU, r() * TAU, r() * TAU)), w: new T.Vector3(r() - .5, r() - .5, r() - .5).multiplyScalar(26),
       };
@@ -726,8 +786,8 @@ async function start() {
   }
 
   let quality = 1, slow = 0, frames = -150, before = 0, tune = true;
-  let poses = [], reveal = 0, shown = null, stale = false, was = '';
-  let keys = [], ratio = 0, jaws = null, quiet = [], story = null;
+  let shown = null, stale = false, was = '';
+  let keys = [], ratio = 0, jaws = null, quiet = [];
   function fitMenu() {
     if (!phone.matches) { jaws = null; return; }
     const list = links[0].offsetTop, end = nav.lastElementChild, low = end.offsetTop + end.offsetHeight, r = Math.min(W * .56, H * .3), s = r / (H / 4) / REACH, y = v => 1 - v / H * 2;
@@ -736,11 +796,9 @@ async function start() {
   }
   function layout() {
     canvas.parentNode.style.height = 0; measure(); track = Math.min(contact.offsetTop, root.scrollHeight - H); canvas.parentNode.style.height = `${track + H}px`;
-    const max = root.scrollHeight - innerHeight, fitted = scenes.map(el => fitPose(poseOf(el.dataset.scene), el, el.dataset.scene));
+    const max = root.scrollHeight - innerHeight, fitted = scenes.map(el => fitPose(poseOf(el.dataset.scene, el.classList.contains('many') ? 1 : 0), el, el.dataset.scene));
     keys = scenes.map((el, i) => [Math.min(el.offsetTop, max), fitted[i][0]]); quiet = fitted.map(f => f[1]);
-    poses = [keys[workAt][1], poseOf('work', 1)]; fitMenu();
-    const about = $('.case .about'), top = work.getBoundingClientRect().top; story = { ...words(about, top), t: about.getBoundingClientRect().top - top };
-    if (portrait) { const l = poses[1].l; l[1] = Math.max(l[1], 1 - (story.t - 14 - l[2] * H / 4 * REACH) / H * 2); }
+    fitMenu();
     ratio = Math.min(devicePixelRatio || 1, small ? 1.6 : 2) * quality;
     // Resizing clears the canvas, so do it only for a real change and redraw before the browser paints.
     if (was !== (was = `${W} ${H} ${ratio}`)) { R.setPixelRatio(ratio); R.setSize(W, H, false); stale = true; }
@@ -780,7 +838,7 @@ async function start() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
 
   function frame(now) {
-    if (document.hidden) { running = false; return; }
+    if (document.hidden || project.covers) { running = false; return; }
     const dt = clamp((now - last) / 1000, .001, .04); last = now; const still = calm.matches, ease = k => still ? 1 : 1 - Math.exp(-dt * k);
     if (tune && ++frames > 50) {
       slow = slow ? mix(slow, dt, .05) : dt;
@@ -795,7 +853,6 @@ async function start() {
     sy = trip.on ? scrollY : sy + (scrollY - sy) * ease(9); if (canvas.classList.contains('ready')) { if (build < 1) { wake(); build = Math.min(1, build + dt / 2.8 * (scrollY > 2 || menu.on ? 6 : 1)); if (build === 1) endBuild(); } intro += (1 - intro) * ease(1.9); live += (1 - live) * ease(1.2); }
     dark += (night - dark) * ease(18);
     if (!still) { mouse.tx += (mouse.x * live - mouse.tx) * ease(3); mouse.ty += (mouse.y * live - mouse.ty) * ease(3); }
-    reveal += ((project.id ? 1 : 0) - reveal) * ease(4.5); keys[workAt][1] = blend(poses[0], poses[1], reveal);
     if (trip.on && !trip.from) trip.from = shown ?? sample(sy);
     const page = trip.on ? blend(trip.from, sample(trip.to), trip.e) : lifted(sample(sy)), top = contact.offsetTop, free = trip.on || menu.e > 0, s = menu.e && jaws ? blend(page, jaws, menu.e) : free ? page : raise(page, -Math.max(0, scrollY - track)); shown = page; canvas.classList.toggle('free', free);
     const near = clamp(1 - (top - sy) / (H * .5)); ask.flash *= still ? 0 : Math.exp(-dt * 1.6); askOpen += (near * (ask.fill * .20 + ask.flash * .16) - askOpen) * ease(3.5);
@@ -815,7 +872,7 @@ async function start() {
     if (shards) shards(dt, blow.t < 9 ? blow.t - .12 : 9, s, smooth(clamp((whole - .7) / .3)) * (1 - dark));
     uni.uBuild.value = build; if (build < 1) paintBuild(); uni.uView.value.set(W, H, 1); uni.uGlow.value = mix(1.3, 1.25, dark) + blow.flash + ask.flash * near * 5; pick += ((active < 0 ? 0 : 1) - pick) * ease(5); uni.uPick.value = s.k * pick; const goal = active < 0 ? focus : mix(2.2, -2.2, active / (items.length - 1)); focus += (goal - focus) * ease(3.2); uni.uFocus.value = focus;
     const cx = (s.l[0] + s.r[0]) / 2 * hw * (1 - s.k) + s.l[0] * hw * s.k, cy = (s.l[1] + s.r[1]) / 2 * HH, cs = Math.max(s.l[2], .55);
-    const calmBox = menu.on && jaws ? jaws.box : project.id ? story : quiet[stage], drift = menu.on ? 0 : scrollY - scenes[stage].offsetTop;
+    const calmBox = menu.on && jaws ? jaws.box : quiet[stage], drift = menu.on ? 0 : scrollY - scenes[stage].offsetTop;
     bits.forEach((c, i) => {
       const e = clamp(s.b * 1.4 - c.z * .4), a = c.a + clock * .035 * c.v + sy * .00022, rad = c.r * e * cs * 1.15;
       mp.set(cx + Math.cos(a) * rad * 1.5, cy + c.y * e * HH * .8, Math.sin(a) * rad - .5); mq.setFromAxisAngle(c.ax, clock * .3 * c.v + i);
@@ -828,7 +885,7 @@ async function start() {
     shade.position.x = s.l[0] * hw * 1.05; shade.position.y = portrait ? (s.l[1] * HH - s.l[2] * 1.26) * (DIST - shade.position.z) / DIST : s.l[1] * HH - s.l[2] * 1.18; shade.scale.set(s.l[2] * 3, s.l[2] * (portrait ? .52 : .42), 1); shade.material.opacity = (1 - dark) * whole * smooth(build);
     scene.environmentIntensity = mix(1.0, .62, dark); key.intensity = mix(3.4, 2.6, dark); rim.intensity = mix(.6, 5, dark);
     R.render(scene, cam);
-    if (idle && pace < .01 && Math.abs((project.id ? 1 : 0) - reveal) < .001 && !trip.on && Math.abs(scrollY - sy) < .5) { running = false; return; }
+    if (idle && pace < .01 && !trip.on && Math.abs(scrollY - sy) < .5) { running = false; return; }
     requestAnimationFrame(frame);
   }
   layout(); addEventListener('resize', layout); document.fonts?.ready.then(layout); new ResizeObserver(layout).observe($('main'));

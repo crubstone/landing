@@ -5,9 +5,9 @@
   "type": "module",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js",
-    "dev": "node --watch server.js",
-    "test": "node --test",
+    "start": "NODE_ENV=production node server.js",
+    "dev": "node --watch-path=server.js --watch-path=src --watch-path=views --watch-path=test server.js",
+    "test": "node --test test/server.test.js",
     "telegram:chats": "node scripts/telegram-chats.js"
   },
   "engines": {
