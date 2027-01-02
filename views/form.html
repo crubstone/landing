@@ -1,0 +1,9 @@
+<form class="ask" action="/api/contact" method="post" novalidate>
+          <div class="row">
+            <label class="field"><input name="name" type="text" placeholder=" " autocomplete="name" maxlength="100"><span>Your name</span></label>
+            <label class="field"><input name="email" type="email" inputmode="email" placeholder=" " autocomplete="email" maxlength="254" required aria-describedby="note"><span>Your email</span></label>
+          </div>
+          <label class="field"><textarea name="about" rows="1" placeholder=" " maxlength="4000" required aria-describedby="note"></textarea><span>What do you want to build?</span></label>
+          <label class="trap" aria-hidden="true">Website<input name="website" type="text" tabindex="-1" autocomplete="off"></label>
+          <div class="go"><button type="submit" class="button"><span>Send message</span><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></i></button><p id="note" role="status"></p></div>
+        </form>

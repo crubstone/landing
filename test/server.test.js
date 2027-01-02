@@ -82,9 +82,24 @@ test('все адреса сайта ведут на crubstone.com без www, S
 test('у каждой работы есть карточка и своя страница, на сайте только настоящие проекты', async () => {
   await run({}, deps(), async ({ base }) => {
     const html = await (await fetch(base)).text();
-    const cards = [...html.matchAll(/class="card" href="#([\w-]+)"/g)].map(m => m[1]), pages = [...html.matchAll(/<dialog class="case" id="([\w-]+)"/g)].map(m => m[1]);
+    const cards = [...html.matchAll(/class="card" href="\/work\/([\w-]+)"/g)].map(m => m[1]), pages = [...html.matchAll(/<dialog class="case" id="([\w-]+)"/g)].map(m => m[1]);
     assert.deepEqual(cards, ['scribo']); assert.deepEqual(pages, cards);
     assert.ok(!html.includes('mock')); assert.ok(!/see the code/i.test(html));
     for (const [, src] of html.matchAll(/<img[^>]* src="(\/[^"]+)"/g)) assert.equal((await fetch(base + src)).status, 200, src);
+  });
+});
+test('у разделов и проектов есть свои страницы, все они в карте сайта', async () => {
+  await run({}, deps(), async ({ base }) => {
+    const map = await (await fetch(`${base}/sitemap.xml`)).text(), titles = new Set();
+    const paths = [...map.matchAll(/<loc>https:\/\/crubstone\.com([^<]*)<\/loc>/g)].map(m => m[1]);
+    assert.deepEqual(paths, ['/', '/services', '/work', '/work/scribo', '/contact']);
+    for (const p of paths) {
+      const res = await fetch(base + p), html = await res.text(); assert.equal(res.status, 200, p);
+      assert.ok(html.includes(`<link rel="canonical" href="https://crubstone.com${p}">`), p); assert.ok(!html.includes('{{'), p);
+      assert.equal(html.match(/<h1[ >]/g).length, 1, p); titles.add(html.match(/<title>(.*?)<\/title>/)[1]);
+      for (const [, json] of html.matchAll(/ld\+json">([\s\S]*?)<\/script>/g)) JSON.parse(json);
+      for (const [, to] of html.matchAll(/<a[^>]* href="(\/[^"]*)"/g)) assert.ok(paths.includes(to), `${p} -> ${to}`);
+    }
+    assert.equal(titles.size, paths.length);
   });
 });

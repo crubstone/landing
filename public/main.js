@@ -1,4 +1,5 @@
 import { CRYSTALS, PIECES, SEG, TAU, clamp, crack, crystals, face, hollow, hub, mix, noise, outline, pieces, radius, rng, smooth } from './shape.js';
+import { ask } from './form.js';
 
 let T; // three.js, loaded in start(): the page must work before it arrives
 
@@ -11,7 +12,9 @@ const REST = 4000, life = { at: 0, start: null };
 function wake() { life.at = performance.now(); life.start?.(); }
 for (const e of ['pointermove', 'pointerdown', 'keydown', 'input', 'scroll', 'focusin']) addEventListener(e, wake, { passive: true });
 
-const pins = $$('[data-fade]'), scenes = $$('[data-scene]'), items = $$('.services li'), links = $$('header nav a[href^="#"]');
+const pins = $$('[data-fade]'), scenes = $$('[data-scene]'), items = $$('.services li'), links = $$('header nav a[data-to]');
+// Links to sections and projects lead to real pages, for search engines and new tabs. On this page they move to the place named in data-to.
+const hashOf = a => a.dataset.to ?? a.hash;
 let active = -1, night = 0;
 const LIGHT = [233, 236, 241], DARK = [11, 13, 17], themeMeta = $('meta[name=theme-color]');
 const isDark = el => el.dataset.tone === 'dark' ? 1 : 0;
@@ -27,7 +30,7 @@ function onScroll() {
   const paint = `rgb(${LIGHT.map((v, i) => Math.round(mix(v, DARK[i], night)))})`;
   root.style.backgroundColor = paint; root.style.setProperty('--paint', paint); root.classList.remove('night'); themeMeta.content = paint;
   const here = trip.on ? scenes[stage] : now;
-  for (const a of links) a.hash === `#${here.id}` ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current');
+  for (const a of links) hashOf(a) === `#${here.id}` ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current');
   for (const el of pins) {
     const r = el.closest('[data-scene]').getBoundingClientRect(), first = el.closest('.hero'), last = el.closest('.contact');
     const h = Math.min(vh, r.height), enter = first ? 1 : clamp((h * .22 - r.top) / (h * .2)), leave = last ? 1 : clamp((r.bottom - h * .88) / (h * .11));
@@ -158,9 +161,9 @@ addEventListener('keydown', e => {
 
 const indexOf = hash => scenes.findIndex(el => `#${el.id}` === hash);
 document.addEventListener('click', e => {
-  const a = e.target.closest('a[href^="#"]'); if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return;
-  const i = indexOf(a.hash); if (i < 0) return;
-  e.preventDefault(); if (location.hash !== a.hash) history.pushState(null, '', i ? a.hash : location.pathname);
+  const a = e.target.closest('a[href^="#"], a[data-to]'); if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  const hash = hashOf(a), i = indexOf(hash); if (i < 0) return;
+  e.preventDefault(); if (location.hash !== hash) history.pushState(null, '', i ? hash : location.pathname);
   toggleMenu(false); stage = nearest(); trip.on = false; trip.text = 1; go(i);
   scenes[i].tabIndex = -1; scenes[i].focus({ preventScroll: true });
 });
@@ -183,7 +186,7 @@ addEventListener('pagehide', () => { try { sessionStorage.setItem('y', scrollY);
 // opens up to the whole screen. Over the page lies a copy of the banner, the veil. It starts exactly on the picture in the
 // card and ends exactly on the banner of the page, so neither the first nor the last frame changes anything.
 const workAt = scenes.findIndex(el => el.id === 'work'), rail = $('.rail'), pager = $('.turn');
-const caseOf = hash => $$('.case').find(el => `#${el.id}` === hash), cardOf = el => $(`.card[href="#${el.id}"]`), faceOf = el => $('.face', el);
+const caseOf = hash => $$('.case').find(el => `#${el.id}` === hash), cardOf = el => $(`.card[data-to="#${el.id}"]`), faceOf = el => $('.face', el);
 // cubic-bezier(x1, 0, x2, 1), the same curve as in CSS
 const bezier = (x1, x2) => x => { let a = 0, b = 1, t = x; for (let k = 0; k < 24; k++) { t = (a + b) / 2; if (3 * (1 - t) ** 2 * t * x1 + 3 * (1 - t) * t * t * x2 + t ** 3 < x) a = t; else b = t; } return t * t * (3 - 2 * t); };
 const SOFT = bezier(.6, .1), CURTAIN = bezier(.6, .2), EVEN = t => t;
@@ -269,7 +272,7 @@ function leaveCase() { if (!project.id || project.leaving) return; project.leavi
 function enterCase(el, smooth) { history.replaceState(null, '', '#work'); history.pushState({ project: el.id }, '', `#${el.id}`); openCase(el, smooth); }
 rail.addEventListener('click', e => {
   const card = e.target.closest('.card'); if (!card || e.metaKey || e.ctrlKey || e.shiftKey) return;
-  e.preventDefault(); if (!glide) enterCase(caseOf(card.hash));
+  e.preventDefault(); if (!glide) enterCase(caseOf(hashOf(card)));
 });
 for (const el of $$('.case')) {
   let was = 0;
@@ -334,28 +337,7 @@ phone.addEventListener('change', () => toggleMenu(false));
 addEventListener('keydown', e => { if (e.key === 'Escape' && menu.on) { e.stopImmediatePropagation(); toggleMenu(false); burger.focus(); } });
 onScroll();
 
-const form = $('.ask'), note = $('#note'), send = $('button', form), ask = { fill: 0, flash: 0 };
-const fields = $$('.field > :first-child', form), mail = $('.mail')?.textContent;
-const FAIL = `We couldn’t send your message. ${mail ? `Please write to ${mail}.` : 'Please try again later.'}`;
-function say(text, bad = false) { note.textContent = text; note.classList.toggle('bad', bad); }
-form.addEventListener('input', e => {
-  if (e.target.tagName === 'TEXTAREA') { e.target.style.height = 'auto'; e.target.style.height = e.target.scrollHeight + 'px'; }
-  e.target.removeAttribute('aria-invalid'); ask.fill = fields.filter(f => f.value.trim()).length / 3; say('');
-});
-form.addEventListener('submit', async e => {
-  e.preventDefault(); if (send.disabled) return;
-  const data = Object.fromEntries(new FormData(form)); send.disabled = true; say('Sending…');
-  try {
-    const res = await fetch(form.action, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data), signal: AbortSignal.timeout(45000) });
-    const out = await res.json().catch(() => ({}));
-    if (res.ok && out.ok) { form.reset(); fields.forEach(f => { f.style.height = ''; }); ask.fill = 0; ask.flash = 1; wake(); say('Thank you. We got your message and will reply soon.'); }
-    else if (out.errors) {
-      const bad = fields.filter(f => out.errors[f.name]); bad.forEach(f => f.setAttribute('aria-invalid', 'true')); bad[0]?.focus();
-      say(Object.values(out.errors).join(' '), true);
-    } else say(res.status === 429 ? 'Too many messages in a row. Please try again in 10 minutes.' : FAIL, true);
-  } catch { say(FAIL, true); }
-  send.disabled = false;
-});
+ask.wake = wake;
 
 async function shell(n) {
   const pos = [], idx = [], seen = new Map();
