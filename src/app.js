@@ -2,7 +2,7 @@ import express from 'express';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { isEmail } from './notify.js';
-import { renderPage } from './page.js';
+import { renderMap, renderPage, renderPages } from './page.js';
 
 const LIMITS = { name: 100, email: 254, about: 4000 };
 const WINDOW = 10 * 60_000, PER_WINDOW = 5;
@@ -31,11 +31,14 @@ export function parseRequest(body) {
 export function createApp(app, config, notifier, log = console) {
   const root = path.join(import.meta.dirname, '..'), allow = limiter();
   const page = renderPage(readFileSync(new URL('../views/index.html', import.meta.url), 'utf8'), config);
+  const pages = renderPages(readFileSync(new URL('../views/page.html', import.meta.url), 'utf8'), config), map = renderMap(['/', ...pages.keys()]);
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);
   app.use((req, res, next) => { res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'X-Frame-Options': 'DENY' }); next(); });
 
   app.get('/', (req, res) => res.set('Cache-Control', 'no-cache').type('html').send(page));
+  for (const [at, html] of pages) app.get(at, (req, res) => res.set('Cache-Control', 'no-cache').type('html').send(html));
+  app.get('/sitemap.xml', (req, res) => res.type('xml').send(map));
   app.get(['/en', '/index.html'], (req, res) => res.redirect(301, '/'));
 
   app.post('/api/contact', express.json({ limit: '32kb' }), async (req, res) => {
